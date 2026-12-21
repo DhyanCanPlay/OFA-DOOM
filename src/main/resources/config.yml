@@ -1,0 +1,73 @@
+# Dr Doom watcher - phase 1
+# He stands about 30 blocks away and watches a player.
+# If that player looks straight at him, he runs behind a tree / object and despawns.
+
+watcher:
+  # Automatic random appearances. Manual /drdoom spawn always works for admins.
+  auto-spawn: true
+  # How often the plugin rolls for an automatic appearance (seconds).
+  spawn-check-seconds: 30
+  # Chance per check, per eligible player (0.0 - 1.0).
+  spawn-chance: 0.20
+  # Wait this long after a player joins before Doom can appear for them (seconds).
+  join-grace-seconds: 120
+  # Cooldown per player after Doom despawns (seconds).
+  cooldown-seconds: 300
+  # Maximum watchers alive at the same time, across the whole server.
+  max-watchers: 3
+
+  # Distance Doom keeps from his target when he appears (blocks).
+  watch-distance: 30
+  # Random +/- around watch-distance.
+  watch-distance-jitter: 2
+  # How long he watches before quietly leaving on his own (seconds).
+  watch-seconds: 45
+  # If the target walks this close, Doom hides and despawns (blocks).
+  too-close-distance: 10
+  # If the target runs this far away, Doom just despawns (blocks).
+  too-far-distance: 64
+
+  # Player look detection: the angle between where the player is looking
+  # and Doom must be smaller than this (degrees) to count as "spotted".
+  look-angle-degrees: 12
+  # The player must keep looking at him this long before he reacts (ticks, 20 = 1s).
+  look-confirm-ticks: 6
+  # Spotting only counts within this distance (blocks).
+  max-spot-distance: 50
+
+  # Hiding: search this far around Doom for a spot behind a tree / object (blocks).
+  hide-search-radius: 9
+  # Give up running and despawn after this long (ticks, 20 = 1s).
+  hide-timeout-ticks: 40
+  # Run speed multiplier while hiding.
+  hide-speed: 1.6
+
+  # Green smoke fly: after hiding (or when spotted by everyone at once)
+  # Doom bursts into green smoke, flies up and away, and despawns.
+  # If this many players are looking at him at the same time, he skips
+  # hiding and flies off immediately. He is a real entity, so he is
+  # visible to every nearby player, not just his target.
+  fly-if-viewers-at-least: 2
+  # Fly duration before despawning mid-air (ticks, 20 = 1s).
+  fly-ticks: 36
+  # Horizontal fly speed (blocks per tick).
+  fly-speed: 0.55
+  # Upward fly speed (blocks per tick).
+  fly-rise: 0.45
+
+  # Only appear in the Overworld (normal environment worlds).
+  only-overworld: true
+  # Only appear at night.
+  night-only: false
+  # Ignore creative / spectator players as targets.
+  ignore-creative-spectator: true
+
+appearance:
+  # Name shown when a player looks at him up close. Keep the nameplate hidden
+  # so he is just a figure in the distance.
+  name: "Dr Doom"
+  show-nameplate: false
+  # Dark smoke puff when he appears / vanishes.
+  particles: true
+  # Quiet teleport sound when he vanishes.
+  vanish-sound: true
