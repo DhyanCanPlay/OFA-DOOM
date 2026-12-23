@@ -1,6 +1,9 @@
-# Dr Doom watcher - phase 1
-# He stands about 30 blocks away and watches a player.
-# If that player looks straight at him, he runs behind a tree / object and despawns.
+# Dr Doom watcher - Herobrine behaviour (v0.5)
+# He appears in your peripheral vision, half-hidden behind a tree/object,
+# stands perfectly still and stares. Spot him and he holds the stare
+# ~1.5s, retreats backwards into a wall of green smoke and
+# strikes with green lightning (1 heart + knockback) during it. Doom cannot fly. He can
+# appear in caves too, not only aboveground.
 
 watcher:
   # Automatic random appearances. Manual /drdoom spawn always works for admins.
@@ -8,32 +11,46 @@ watcher:
   # How often the plugin rolls for an automatic appearance (seconds).
   spawn-check-seconds: 30
   # Chance per check, per eligible player (0.0 - 1.0).
-  spawn-chance: 0.20
+  spawn-chance: 0.08
+  # Herobrine is rare in daylight, likelier at night.
+  day-spawn-multiplier: 0.5
+  night-spawn-multiplier: 2.0
   # Wait this long after a player joins before Doom can appear for them (seconds).
   join-grace-seconds: 120
   # Cooldown per player after Doom despawns (seconds).
-  cooldown-seconds: 300
+  cooldown-seconds: 600
   # Maximum watchers alive at the same time, across the whole server.
   max-watchers: 3
+  # Doom goes to one player at most this many times per day on his own
+  # (Europe/London date, counted from doom-log.yml). Manual
+  # /drdoom spawn is exempt. 0 = no cap.
+  daily-auto-cap: 2
 
   # Distance Doom keeps from his target when he appears (blocks).
-  watch-distance: 30
+  watch-distance: 15
   # Random +/- around watch-distance.
   watch-distance-jitter: 2
+  # Herobrine style: spawn behind a tree/object, half peeking out.
+  peek-from-cover: true
+  peek-side-offset: 0.38
+  # Peripheral spawn: this many degrees off the target's look direction
+  # (45-70 preferred). Dead ahead and behind are rejected.
+  spawn-min-view-angle: 35
+  spawn-max-view-angle: 85
   # How long he watches before quietly leaving on his own (seconds).
   watch-seconds: 45
   # If the target walks this close, Doom hides and despawns (blocks).
-  too-close-distance: 10
+  too-close-distance: 8
   # If the target runs this far away, Doom just despawns (blocks).
-  too-far-distance: 64
+  too-far-distance: 48
 
   # Player look detection: the angle between where the player is looking
   # and Doom must be smaller than this (degrees) to count as "spotted".
   look-angle-degrees: 12
-  # The player must keep looking at him this long before he reacts (ticks, 20 = 1s).
-  look-confirm-ticks: 6
+  # Stare-lock: he holds your gaze this long before reacting (ticks, 20 = 1s).
+  look-confirm-ticks: 30
   # Spotting only counts within this distance (blocks).
-  max-spot-distance: 50
+  max-spot-distance: 40
 
   # Hiding: search this far around Doom for a spot behind a tree / object (blocks).
   hide-search-radius: 9
@@ -42,20 +59,28 @@ watcher:
   # Run speed multiplier while hiding.
   hide-speed: 1.6
 
-  # Green smoke fly: after hiding (or when spotted by everyone at once)
-  # Doom bursts into green smoke, flies up and away, and despawns.
-  # If this many players are looking at him at the same time, he skips
-  # hiding and flies off immediately. He is a real entity, so he is
-  # visible to every nearby player, not just his target.
-  fly-if-viewers-at-least: 2
-  # Fly duration before despawning mid-air (ticks, 20 = 1s).
-  fly-ticks: 36
-  # Horizontal fly speed (blocks per tick).
-  fly-speed: 0.55
-  # Upward fly speed (blocks per tick).
-  fly-rise: 0.45
+  # Magic strike: Doom retreats into the smoke FIRST, then hits the
+  # watched player with green lightning from his hand during the
+  # retreat. Damage in hearts, knockback in blocks (approx).
+  magic-attack: true
+  magic-attack-hearts: 1.0
+  magic-attack-knockback-blocks: 5.0
+  # Ticks into the retreat when the strike fires (20 = 1s).
+  magic-attack-delay-ticks: 20
+
+  # Smoke retreat: Doom cannot fly. A green smoke wall covers his
+  # back while he walks backwards this far, then despawns in it.
+  # If this many players are looking at him at the same time, he
+  # skips hiding and retreats straight into the smoke.
+  retreat-if-viewers-at-least: 2
+  retreat-distance: 20
+  # Retreat duration (ticks, 20 = 1s).
+  retreat-ticks: 60
 
   # Only appear in the Overworld (normal environment worlds).
+  # Fading green particle trace where he stood (seconds, 0 = off).
+  # No blocks are ever changed.
+  trace-seconds: 20
   only-overworld: true
   # Only appear at night.
   night-only: false
@@ -63,6 +88,9 @@ watcher:
   ignore-creative-spectator: true
 
 appearance:
+  # Dr Doom skin (signed texture from dr-doom-minecraft-skin.png).
+  skin-value: "ewogICJ0aW1lc3RhbXAiIDogMTY4Njc3MDQzMzY1NCwKICAicHJvZmlsZUlkIiA6ICI3ZGY4NmY1MWFjZmI0MjQzYTkzNDQ1OTAyZDEzYTc0MSIsCiAgInByb2ZpbGVOYW1lIiA6ICJNclJpcHRpZGUiLAogICJzaWduYXR1cmVSZXF1aXJlZCIgOiB0cnVlLAogICJ0ZXh0dXJlcyIgOiB7CiAgICAiU0tJTiIgOiB7CiAgICAgICJ1cmwiIDogImh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvOTc1ZTkyNzA3ZDgyYTA0ZjZkZTIzYzc5N2UzODE3MDJkMzM3ZmIzMzVlMzBlZjM2NzM4YmFjNjdiOTk2M2UzYiIKICAgIH0KICB9Cn0="
+  skin-signature: "CCXvJxF1oGiDPdNu9qdKLlq7nuJBgEyiXvY/d9bhE6UKWsmEKM45Ke1Aij/ouQnf1B0l5fWl2YY7KStacXo3jKwpD5bH0Sq389dfjwYlxCilScE7FtBdLfIPmdpOompsD+Y5wa5kldrIDQ1oZi1aw9uiromPgCE10mkgtF+lTGv1UQB8zwN4rgBB43pol/xMRmSfNQdAdYqA/05jdCAxjGARd/v08pIHVz9AED98f3vVqH6I3KfFOgNqYEsaxxEioi4HIAcl7XTx0GPsD244KWWUKicR6Na417OYjIPMGKi8GljQ+A7NOYnd7YJMJovDtgBn9xiOhUeUU3MHIRSd0yvSBPnsu+wbGDMfEsYiIJVV+yPOrGZQNOJwXlduYfRbVsAPVxHOQGqGcqQiSJsPiPEAws6QGzLK8JSYGZf8v9CHBMuyenB2WSzEzX/QMLRXrRKPzrSCv5hz3JqtDZyZjJI1lr4GiKlFbqd1QjhyKNfGSc8hnRbqQuJr/auw+A/k9tRtkLTIMHdXraNlXb6okhOFBVlnbfb4QNeBwlIq99L0BxaxaPivbBiUEDewRuPa0WR0xEAZvriubqb3BJEq4yw4eUKogZAYNxDCeNM94/SW//uOHBROPGr/y+EGGO9L+a0hEDzUDyGlHzGb8ih678Wkq4aH0XxN/Zj1rN38XqA="
   # Name shown when a player looks at him up close. Keep the nameplate hidden
   # so he is just a figure in the distance.
   name: "Dr Doom"
@@ -71,3 +99,20 @@ appearance:
   particles: true
   # Quiet teleport sound when he vanishes.
   vanish-sound: true
+  # Faint cave-like sound only the target hears when he appears.
+  presence-sound: true
+  # Normal player cape on his back (green Migrator cape texture,
+  # in the profile textures property like a real player's cape).
+  cape: true
+  cape-url: "http://textures.minecraft.net/texture/2340c0e03dd24a11b15a8b33c2a7e9e32abb2051b2481d0ba7defd635ca7a933"
+
+message:
+  # When someone spots Doom and he leaves, he says this line in chat.
+  # It goes ONLY to players who saw him and players within radius
+  # blocks of him - never to the whole server.
+  enabled: true
+  speaker: "Dr Doom"
+  text: "Hell answers to me! For I am DOOM!"
+  # Players this close to Doom also get the message, even if they
+  # were not looking straight at him (blocks).
+  radius: 50

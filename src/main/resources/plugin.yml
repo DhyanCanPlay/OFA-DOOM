@@ -2,13 +2,13 @@ name: DrDoom
 version: '${project.version}'
 main: com.oneforall.drdoom.DrDoomPlugin
 api-version: '26.4'
-description: Dr Doom watcher. He watches players from 30 blocks away and vanishes behind cover when spotted.
+description: Dr Doom watcher. He watches players from 15 blocks away, strikes with green lightning and retreats into green smoke when spotted.
 authors: [ DhyanCanPlay ]
 
 commands:
   drdoom:
     description: Dr Doom watcher controls.
-    usage: /drdoom <spawn [player]|despawn [player]|status|reload>
+    usage: /drdoom <spawn [player]|despawn [player]|status|log|reload>
     permission: drdoom.admin
 
 permissions:

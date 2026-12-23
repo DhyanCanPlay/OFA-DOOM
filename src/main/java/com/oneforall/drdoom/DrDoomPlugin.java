@@ -14,7 +14,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 /**
  * Dr Doom watcher (phase 1).
  *
- * Doom appears about 30 blocks from a player and just watches them.
+ * Doom appears about 15 blocks from a player and just watches them.
  * The moment that player looks straight at him, he runs behind the
  * nearest tree / object so the player loses line of sight, then despawns.
  */
@@ -40,7 +40,7 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         watcherManager.start();
 
-        getLogger().info("Dr Doom is watching. (watcher phase 1)");
+        getLogger().info("Dr Doom is watching. (v0.6.0 - visit log + daily auto cap 2/player, manual exempt)");
     }
 
     @Override

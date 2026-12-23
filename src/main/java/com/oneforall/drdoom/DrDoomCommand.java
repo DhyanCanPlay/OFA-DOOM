@@ -12,7 +12,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** /drdoom spawn|despawn|status|reload - admin testing controls. */
+/** /drdoom spawn|despawn|status|log|reload - admin testing controls. */
 public final class DrDoomCommand implements CommandExecutor, TabCompleter {
 
     private final DrDoomPlugin plugin;
@@ -25,7 +25,7 @@ public final class DrDoomCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
         if (args.length == 0) {
-            sender.sendMessage("Usage: /drdoom <spawn [player]|despawn [player]|status|reload>");
+            sender.sendMessage("Usage: /drdoom <spawn [player]|despawn [player]|status|log|reload>");
             return true;
         }
 
@@ -39,10 +39,10 @@ public final class DrDoomCommand implements CommandExecutor, TabCompleter {
                     sender.sendMessage("Dr Doom is already watching " + target.getName() + ".");
                 } else if (plugin.watcherManager().spawnFor(target)) {
                     sender.sendMessage("Dr Doom is now watching " + target.getName()
-                            + " from about 30 blocks away.");
+                            + " from about 15 blocks away.");
                 } else {
                     sender.sendMessage("No good watch spot found near " + target.getName()
-                            + " (needs open ground ~30 blocks away with line of sight).");
+                            + " (needs open ground ~15 blocks away with line of sight).");
                 }
             }
             case "despawn" -> {
@@ -70,12 +70,14 @@ public final class DrDoomCommand implements CommandExecutor, TabCompleter {
                     lines.forEach(line -> sender.sendMessage(" - " + line));
                 }
             }
+            case "log" -> plugin.watcherManager().doomLog().summaryLines()
+                    .forEach(sender::sendMessage);
             case "reload" -> {
                 plugin.reloadConfig();
                 sender.sendMessage("DrDoom config reloaded.");
             }
             default -> sender.sendMessage(
-                    "Usage: /drdoom <spawn [player]|despawn [player]|status|reload>");
+                    "Usage: /drdoom <spawn [player]|despawn [player]|status|log|reload>");
         }
         return true;
     }
@@ -102,7 +104,7 @@ public final class DrDoomCommand implements CommandExecutor, TabCompleter {
                                                 @NotNull String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String sub : List.of("spawn", "despawn", "status", "reload")) {
+            for (String sub : List.of("spawn", "despawn", "status", "log", "reload")) {
                 if (sub.startsWith(args[0].toLowerCase())) {
                     out.add(sub);
                 }
