@@ -189,7 +189,7 @@ animations:
   # enabled=true tabhi boss pr model lagega aur mannequin hide hoga.
   # Pehle pack players tak pahunchao, warna bina pack walo ko paper
   # dikhega / boss invisible lagega. Demo ke liye /doomanim demo.
-  enabled: false
+  enabled: true
   hide-host: true
   brightness: 15
   glow: false

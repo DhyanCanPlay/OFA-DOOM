@@ -248,6 +248,22 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
     /** Boss entity pr animated model chipkao (config enabled ho tabhi). */
     public Instance attach(Entity host, String kind) {
         if (!autoAttachEnabled() || host == null) return null;
+        return attachInternal(host, kind);
+    }
+
+    /** Player pr disguise model chipkao (command se, config gate nai). */
+    public Instance attachPlayer(Player player, String kind) {
+        if (player == null) return null;
+        Instance in = attachInternal(player, kind);
+        if (in != null) {
+            // Asli player body + armour dusro ko nai dikhega, sirf model.
+            player.setVisibleByDefault(false);
+            player.setInvisible(true);
+        }
+        return in;
+    }
+
+    private Instance attachInternal(Entity host, String kind) {
         detach(host);
         Instance in = spawn(kind, host.getLocation(), host.getLocation().getYaw());
         if (in == null) return null;
@@ -266,7 +282,12 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         if (in != null) {
             remove(in, true);
             if (host.isValid()) host.setInvisible(false);
+            if (host instanceof Player p) p.setVisibleByDefault(true);
         }
+    }
+
+    public boolean hasDisguise(Player player) {
+        return player != null && byHost.containsKey(player.getUniqueId());
     }
 
     /** Host pr animation chalao (cast/slash/slam/chaos/grab/hex/rift...). */
@@ -301,7 +322,13 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
     private void remove(Instance in, boolean fromList) {
         for (ItemDisplay d : in.bones.values()) if (d.isValid()) d.remove();
         in.bones.clear();
-        if (in.host != null) byHost.remove(in.host.getUniqueId());
+        if (in.host != null) {
+            byHost.remove(in.host.getUniqueId());
+            if (in.host instanceof Player p) {
+                p.setVisibleByDefault(true);
+                if (p.isValid()) p.setInvisible(false);
+            }
+        }
         if (fromList) instances.remove(in);
     }
 
@@ -516,10 +543,27 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage("Usage: /doomanim <demo|spawn|play|clear|status|pack> ...");
+            sender.sendMessage("Usage: /doomanim <me doom|wanda|off | anim <clip> | demo|spawn|play|clear|status|pack> ...");
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "me" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage("Ye player command hai, console se /doomanim player <name> <doom|wanda|off>"); return true; }
+                disguise(sender, p, args.length > 1 ? args[1] : "");
+            }
+            case "player" -> {
+                if (args.length < 3) { sender.sendMessage("Usage: /doomanim player <name> <doom|wanda|off>"); return true; }
+                Player target = Bukkit.getPlayerExact(args[1]);
+                if (target == null) { sender.sendMessage("Player nai mila: " + args[1]); return true; }
+                disguise(sender, target, args[2]);
+            }
+            case "anim" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage("Ye player command hai."); return true; }
+                if (args.length < 2) { sender.sendMessage("Usage: /doomanim anim <idle|walk|cast|slash|slam|chaos|grab|hex|rift>"); return true; }
+                sender.sendMessage(playOnHost(p, args[1])
+                        ? "Animation: " + args[1]
+                        : "Pehle /doomanim me doom ya wanda karo, fir anim chalega.");
+            }
             case "status" -> statusLines().forEach(sender::sendMessage);
             case "clear" -> { clearDemo(); sender.sendMessage("Anim demo clear."); }
             case "demo" -> {
@@ -554,9 +598,38 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
                 sender.sendMessage("Playing " + args[2] + " on " + n + " model(s).");
             }
             case "pack" -> sendPack(sender, args);
-            default -> sender.sendMessage("Usage: /doomanim <demo|spawn|play|clear|status|pack> ...");
+            default -> sender.sendMessage("Usage: /doomanim <me|player|anim|demo|spawn|play|clear|status|pack> ...");
         }
         return true;
+    }
+
+    private void disguise(CommandSender sender, Player target, String kindArg) {
+        String kind = kindArg.toLowerCase(Locale.ROOT);
+        if (kind.equals("off") || kind.equals("none") || kind.equals("clear")) {
+            detach(target);
+            sender.sendMessage(target.getName() + " disguise off.");
+            target.sendMessage("Disguise off.");
+            return;
+        }
+        if (!kind.equals("doom") && !kind.equals("wanda")) {
+            sender.sendMessage("Usage: /doomanim me <doom|wanda|off>");
+            return;
+        }
+        // Pack pehle bhej do taaki model sahi dikhe.
+        sendPackTo(target);
+        Instance in = attachPlayer(target, kind);
+        if (in == null) { sender.sendMessage("Model nai mila: " + kind); return; }
+        sender.sendMessage(target.getName() + " ab " + kind + " hai, bones=" + in.boneCount()
+                + ". Animation: /doomanim anim cast|slash|slam (doom), chaos|grab|hex|rift (wanda). Off: /doomanim me off");
+        if (!sender.equals(target)) target.sendMessage("Tu ab " + kind + " hai. Off: /doomanim me off");
+    }
+
+    private void sendPackTo(Player target) {
+        String url = plugin.getConfig().getString("animations.pack-url", "");
+        if (url == null || url.isBlank() || packSha1.isBlank()) return;
+        target.setResourcePack(url, HexFormat.of().parseHex(packSha1),
+                Component.text("One For All SMP - Doom & Wanda models"),
+                plugin.getConfig().getBoolean("animations.pack-force", false));
     }
 
     private void sendPack(CommandSender sender, String[] args) {
@@ -602,7 +675,11 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1) return List.of("demo", "spawn", "play", "clear", "status", "pack");
+        if (args.length == 1) return List.of("me", "anim", "demo", "spawn", "play", "clear", "status", "pack");
+        if (args.length == 2 && args[0].equals("me")) return List.of("doom", "wanda", "off");
+        if (args.length == 2 && args[0].equals("anim")) {
+            return List.of("idle", "walk", "cast", "slash", "slam", "chaos", "grab", "hex", "rift", "revive");
+        }
         if (args.length == 2 && (args[0].equals("spawn") || args[0].equals("play"))) {
             return List.of("doom", "wanda", "all");
         }
