@@ -11,7 +11,23 @@ commands:
     usage: /drdoom <spawn [player]|despawn [player]|status|log|reload>
     permission: drdoom.admin
 
+  latveria:
+    description: Latveria guard control.
+    usage: /latveria <status|deploy|clear|test>
+    permission: drdoom.admin
+  wanda:
+    description: Wanda boss control.
+    usage: /wanda <spawn|kill|status>
+    permission: drdoom.admin
+  doomevent:
+    description: Doom story event tests.
+    usage: /doomevent <endtest|nethertest|clear>
+    permission: drdoom.admin
+
 permissions:
+  latveria.bypass:
+    description: Latveria guard force is player ko nai lagegi.
+    default: false
   drdoom.admin:
     description: Spawn, despawn and reload the Dr Doom watcher.
     default: op

@@ -4,6 +4,50 @@ Version history of the DrDoom watcher plugin (One For All SMP, Paper 26.4.1).
 Versions v0.2.0–v0.6.0 were built and deployed live before being pushed here,
 so they land in one commit with this changelog instead of separate commits.
 
+## v1.0.7 — 25 Dec 2026
+- Latveria escalation me ab halki guard-Wanda nai aati: prime Wanda
+  aati hai, wahi Nether wala full boss (500 HP, saare 8 moves,
+  bossbar, Ward music, phase 2).
+- Wanda aate hi saari witches despawn (pehle se tha, verify kiya);
+  prime Wanda active rehte Doom heal-phase witches bhi summon nai
+  karega. Wanda ke sath koi witch nai.
+- /latveria primetest console verify command; /latveria status me
+  primeWanda active/HP dikhta hai.
+
+## v1.0.6 — 25 Dec 2026
+- Doom aur Wanda se leather armour hataya; dono sirf skin pr hain.
+  Wanda ko comic Scarlet Witch skin (red headpiece, red-black costume, slim model).
+  Witches purple dyed leather me hi hain.
+- Wanda boss HP 900 se 500.
+
+## v1.0.5 — 25 Dec 2026
+- Wanda boss music ab positional hai: gaana Wanda ki location se bajta hai
+  aur uske sath move karta hai, paas tez, door halka, 64 blocks ke bahar
+  band (config wanda.music.range-blocks).
+
+## v1.0.4 — 25 Dec 2026
+- Wanda boss music Pigstep se Ward disc (ominous/dark vanilla disc, 4:11 loop).
+
+## v1.0.3 — 25 Dec 2026
+- Named death messages: kills by Wanda, Dr Doom or a Latverian Witch now read
+  "<player> was killed by Wanda/Dr Doom/Latverian Witch" instead of vanilla
+  "was killed by magic" (covers magic hits, slam fall damage, Hex wither and
+  knockback falls within 10s of the hit).
+
+## v1.0.2 — 25 Dec 2026
+- Wanda boss moveset shuffle-bag rotation: all 8 moves cycle once before any repeat, no more telekinesis-slam spam; repulse dashes in from range, chaos orbit range shifts every few seconds, shorter recover gap.
+- Boss fight music: Pigstep theme for players within 48 blocks, loops, stops on death/kill/leaving range, faster pitch in phase 2 (config wanda.music).
+
+## v1.0.1 — 25 Dec 2026
+- Latveria witches/Wanda fly with per-tick smooth orbit movement; Doom stays grounded.
+- Wanda arrival despawns existing witches; Doom prahar starts at 2 minutes.
+- Wanda knockback/counter cadence reduced so players can melee her.
+- Castle-area guards no longer snap to the roof, expire mid-fight, or vanish on chunk unload; far guards catch up.
+- Wanda boss always flies and can dodge/react to at most 2 arrows per minute.
+
+## v1.0.0 — 25 Dec 2026
+- Watcher, Latveria guard, Wanda boss, End dragon event and Nether revive scene in one DrDoom plugin.
+
 ## v0.6.0 — 23 Dec 2026
 - Visit log: every Doom appearance is recorded in `plugins/DrDoom/doom-log.yml`
   (time Europe/London, player, manual/auto, outcome seen/attacked).

@@ -945,6 +945,8 @@ public final class WatcherManager {
         if (target.getGameMode() == GameMode.SURVIVAL
                 || target.getGameMode() == GameMode.ADVENTURE) {
             double hearts = cfg().getDouble("watcher.magic-attack-hearts", 1.0);
+            DeathAttribution.record(target, "Dr Doom",
+                    net.kyori.adventure.text.format.NamedTextColor.GOLD);
             target.damage(hearts * 2.0, DamageSource.builder(DamageType.MAGIC)
                     .withCausingEntity(doom).withDirectEntity(doom).build());
         }

@@ -7,9 +7,13 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import net.kyori.adventure.text.Component;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import com.oneforall.drdoom.latveria.LatveriaModule;
 
 /**
  * Dr Doom watcher (phase 1).
@@ -22,6 +26,7 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
 
     private NamespacedKey watcherKey;
     private WatcherManager watcherManager;
+    private LatveriaModule latveria;
 
     @Override
     public void onEnable() {
@@ -40,13 +45,25 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         watcherManager.start();
 
-        getLogger().info("Dr Doom is watching. (v0.6.0 - visit log + daily auto cap 2/player, manual exempt)");
+        // Ek hi plugin sab karta hai: Latveria guard + Wanda boss +
+        // End/Nether story events isi DrDoom plugin ke andar hai.
+        latveria = new LatveriaModule(this);
+        latveria.enable();
+        for (String cmd : new String[] {"latveria", "wanda", "doomevent"}) {
+            if (getCommand(cmd) != null) getCommand(cmd).setExecutor(latveria);
+        }
+
+        getLogger().info("Dr Doom is watching. (v" + getDescription().getVersion()
+                + " - watcher + Latveria guard + Wanda boss + End/Nether events, ek hi plugin)");
     }
 
     @Override
     public void onDisable() {
         if (watcherManager != null) {
             watcherManager.stop();
+        }
+        if (latveria != null) {
+            latveria.disable();
         }
     }
 
@@ -84,6 +101,28 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
         if (event.getEntity() instanceof LivingEntity living) {
             watcherManager.onSpotted(living, true);
         }
+    }
+
+    /**
+     * Named death messages: Wanda/Doom/witch kills read
+     * "<player> was killed by Wanda" instead of vanilla
+     * "was killed by magic". Unrelated killer (player/mob) wins.
+     */
+    @EventHandler
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        var cause = event.getEntity().getLastDamageCause();
+        if (cause instanceof org.bukkit.event.entity.EntityDamageByEntityEvent byEntity
+                && byEntity.getDamager() instanceof org.bukkit.entity.Player) {
+            DeathAttribution.clear(event.getEntity());
+            return;
+        }
+        Component msg = DeathAttribution.consumeDeathMessage(event.getEntity());
+        if (msg != null) event.deathMessage(msg);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        DeathAttribution.clear(event.getPlayer());
     }
 
     @EventHandler

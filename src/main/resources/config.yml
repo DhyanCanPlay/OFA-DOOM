@@ -116,3 +116,69 @@ message:
   # Players this close to Doom also get the message, even if they
   # were not looking straight at him (blocks).
   radius: 50
+zone:
+  world: world
+  centre-x: 2755
+  centre-z: 9740
+  half-size: 160
+  title: "ENTERING LATVERIA"
+  subtitle: "DOOM IS WATCHING"
+  doom-line: "You dare enter Latveria uninvited? Doom has already decided your fate."
+  retrigger-seconds: 300
+force:
+  initial-witches: 2
+  circle-radius: 12
+  # Force zone ke andar rehte hue expire nai hogi (rolling lifetime);
+  # ye sirf initial/test lifetime hai.
+  lifetime-seconds: 300
+  # Escalation: banda itne second green area se nai nikla to Wanda
+  # ayegi aur maujooda witches despawn ho jayengi.
+  wanda-escalation-seconds: 30
+  # 2 minute se zyada andar raha to Doom ka prahar (heavy attack phase)
+  doom-prahar-seconds: 120
+  witch-hit-hearts: 0.5
+  # Castle Doom: sirf ek attack, 17 hearts raw. Full diamond/netherite
+  # bina wala normal player ek hit me marega, full diamond bach jayega.
+  doom-castle-hit-hearts: 17.0
+  # wanda-hit-hearts ab use nai hota: Latveria me prime boss Wanda aati hai.
+  wanda-hit-hearts: 3.0
+skins:
+  # textures.minecraft.net skin URLs. Doom/Wanda sirf skin pr hain,
+  # leather armour nai. Witches purple dyed leather me rehti hain.
+  witch-url: ""
+  # Comic Scarlet Witch: red headpiece/tiara, auburn hair, red-black costume.
+  wanda-url: "http://textures.minecraft.net/texture/c0516edb45f33fd1941d511167c1b4c76821ddc9f579f67c5b5d0ea0a37bcccb"
+  wanda-model: "slim"
+wanda:
+  # Wanda boss 500 HP (Dhyan ne 900 se kam kiya), attacks heavy.
+  # Wanda hamesha udti hai; ek minute me bas 2 arrow dodge/reactions.
+  # Moves shuffle-bag rotation me chalte hain: saare 8 moves ek-ek
+  # baar, koi repeat nai jab tak bag khali na ho.
+  max-health: 500
+  music:
+    # Boss fight theme (vanilla disc, resource pack nai chahiye).
+    # Ward disc = ominous/dark, 4:11, isliye loop 251 second.
+    # Phase 2 me pitch tez.
+    enabled: true
+    sound: "minecraft:music_disc.ward"
+    volume: 0.8
+    # Positional sound Wanda ki location se bajega: paas tez, door
+    # halka, is range ke bahar band. Volume apne aap range ke hisaab
+    # se set hota hai (jukebox jesa falloff).
+    range-blocks: 64
+    loop-seconds: 251
+  damage:
+    repulse: 12
+    slam: 22
+    debris: 12
+    snare-tick: 4
+    wave: 16
+    bolt: 12
+    orbital: 24
+events:
+  end:
+    dragon-hp-fraction: 0.5
+    doom-health: 600
+    doom-hit-hearts: 8.0
+  nether:
+    any-world-test: false
