@@ -4,6 +4,24 @@ Version history of the DrDoom watcher plugin (One For All SMP, Paper 26.4.1).
 Versions v0.2.0–v0.6.0 were built and deployed live before being pushed here,
 so they land in one commit with this changelog instead of separate commits.
 
+## v1.1.1 — 25 Dec 2026
+- Chunk unload pr gayab hue animation bones chunk wapas load hote hi
+  auto-rebuild; spawn chunk load karke hota hai; pack zip sha1 stable.
+
+## v1.1.0 — 25 Dec 2026
+- Apna resource-pack animation system plugin ke andar: Doom + Wanda
+  custom 3D models (13-bone Blockbench-style, models/*.bbmodel),
+  keyframe animations (Doom idle/walk/cast/slash/slam/revive/spawn/
+  death, Wanda idle/walk/cast/chaos/grab/rift/hex/spawn/death),
+  crossfade, ItemDisplay bones, pack jar se auto-generate
+  (plugins/DrDoom/drdoom-resourcepack.zip).
+- /doomanim demo|spawn|play|clear|status|pack.
+- animations.enabled=true pr Wanda boss + Latveria Doom pr model
+  auto-attach, moves ke hisaab se clips; heal disguise me model hat
+  jata hai. Default off: pehle pack players tak pahunchao.
+- Assets regenerate: python3 anim/gen_anim_assets.py (textures PNG
+  wahi banata hai, repo me binary nai rakha).
+
 ## v1.0.7 — 25 Dec 2026
 - Latveria escalation me ab halki guard-Wanda nai aati: prime Wanda
   aati hai, wahi Nether wala full boss (500 HP, saare 8 moves,

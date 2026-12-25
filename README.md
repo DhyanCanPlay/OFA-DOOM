@@ -2,7 +2,7 @@
 
 Dr Doom watcher plugin for the **One For All SMP** (Paper 26.4.1, Java 25).
 Live on the main server since 22 Dec 2026. See [CHANGELOG.md](CHANGELOG.md)
-for the full version history (v0.1.0 – v0.6.0).
+for the full version history (v0.1.0 – v1.1.1).
 
 ## Behaviour (v0.6.0)
 
@@ -53,3 +53,18 @@ Requires Java 25 and Paper API `26.4.1.build.75-alpha` (provided scope).
 See `src/main/resources/config.yml` — watch distance, retreat distance,
 smoke size, magic attack damage/knockback/delay, daily auto cap,
 cooldowns, night/overworld options, skin/cape textures.
+
+## Animated models (v1.1.0+)
+
+Resource-pack wala apna animation system isi plugin me hai: Doom aur
+Wanda ke custom 3D models (13 bones, Blockbench projects in `models/`),
+keyframe animations with crossfade, har bone ek ItemDisplay.
+Pack enable pr `plugins/DrDoom/drdoom-resourcepack.zip` me generate
+hota hai; players ko pack chahiye warna bones paper dikhenge.
+
+- `/doomanim demo` — Doom + Wanda side by side, animations cycle
+- `/doomanim play <doom|wanda|all> <anim>` — clip chalao
+- `/doomanim status` — instances, bones, pack sha1
+- `animations.enabled: true` — boss pr model auto-attach (pehle pack
+  host karke `animations.pack-url` set karo, `/doomanim pack` se bhejo)
+- Assets dobara banane ke liye: `python3 anim/gen_anim_assets.py`

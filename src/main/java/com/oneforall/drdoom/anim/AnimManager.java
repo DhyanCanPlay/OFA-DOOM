@@ -1,0 +1,615 @@
+package com.oneforall.drdoom.anim;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.oneforall.drdoom.DrDoomPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * Apna resource-pack animation system, DrDoom plugin ke andar hi.
+ *
+ * Model: Blockbench-style bone hierarchy (models/*.bbmodel in repo),
+ * har bone ek ItemDisplay hai jiska item model resource pack se aata hai
+ * (assets/drdoom/items/<kind>.json, bone custom_model_data string se
+ * select hota hai). Animation: keyframe tracks (rotation degrees +
+ * position blocks), smoothstep interpolation, crossfade between clips.
+ *
+ * Pack jar ke andar embedded hai; enable pr
+ * plugins/DrDoom/drdoom-resourcepack.zip me generate hota hai.
+ * animations.pack-url set ho to /doomanim pack se player ko bheja ja
+ * sakta hai. Bina pack ke bone items paper jaise dikhenge, isliye
+ * boss pr auto-attach sirf animations.enabled=true pr hota hai.
+ */
+public final class AnimManager implements CommandExecutor, TabCompleter {
+
+    private final DrDoomPlugin plugin;
+    private final NamespacedKey boneKey;
+    private final Map<String, ModelDef> models = new LinkedHashMap<>();
+    private final List<Instance> instances = new ArrayList<>();
+    private final Map<UUID, Instance> byHost = new HashMap<>();
+    private BukkitTask tickTask;
+    private BukkitTask demoTask;
+    private int demoStep;
+    private File packFile;
+    private String packSha1 = "";
+
+    private record BoneDef(String name, String parent, float[] pivot) {}
+    private record Key(double time, float[] rot, float[] pos) {}
+    private record Clip(String name, double length, boolean loop,
+                        Map<String, List<Key>> tracks) {}
+    private record ModelDef(String kind, List<BoneDef> bones,
+                            Map<String, Clip> clips, Map<String, String> aliases) {}
+
+    /** Ek animated model jo world me khada hai (demo ya host se attached). */
+    public static final class Instance {
+        final String kind;
+        final Map<String, ItemDisplay> bones = new LinkedHashMap<>();
+        Entity host;
+        Location base;
+        float yaw;
+        float scale;
+        String clip = "idle";
+        String prevClip;
+        long clipStartTick;
+        long blendStartTick = -100;
+        boolean oneShot;
+        boolean demo;
+        Vector3f lastHeadOffset = new Vector3f();
+        Location lastHostLoc;
+
+        Instance(String kind) { this.kind = kind; }
+        public String kind() { return kind; }
+        public String clip() { return clip; }
+        public int boneCount() {
+            int n = 0;
+            for (ItemDisplay d : bones.values()) if (d.isValid()) n++;
+            return n;
+        }
+    }
+
+    public AnimManager(DrDoomPlugin plugin) {
+        this.plugin = plugin;
+        this.boneKey = new NamespacedKey(plugin, "anim_bone");
+    }
+
+    // ------------------------------------------------------------ lifecycle
+    public void enable() {
+        loadModel("doom");
+        loadModel("wanda");
+        removeLeftovers();
+        generatePack();
+        tickTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+        plugin.getLogger().info("Anim system ready: models=" + models.keySet()
+                + " pack=" + (packFile == null ? "FAILED" : packFile.getName())
+                + " sha1=" + packSha1
+                + " auto-attach=" + plugin.getConfig().getBoolean("animations.enabled", false));
+    }
+
+    public void disable() {
+        if (tickTask != null) tickTask.cancel();
+        if (demoTask != null) demoTask.cancel();
+        for (Instance in : new ArrayList<>(instances)) remove(in, false);
+        instances.clear();
+        byHost.clear();
+    }
+
+    private void loadModel(String kind) {
+        try (InputStream in = plugin.getResource("animations/" + kind + ".json")) {
+            if (in == null) {
+                plugin.getLogger().warning("animations/" + kind + ".json jar me nai hai");
+                return;
+            }
+            JsonObject root = JsonParser.parseReader(
+                    new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+            List<BoneDef> bones = new ArrayList<>();
+            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("bones").entrySet()) {
+                JsonObject b = e.getValue().getAsJsonObject();
+                String parent = b.get("parent").isJsonNull() ? null : b.get("parent").getAsString();
+                bones.add(new BoneDef(e.getKey(), parent, vec(b.getAsJsonArray("pivot"))));
+            }
+            Map<String, Clip> clips = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("animations").entrySet()) {
+                JsonObject a = e.getValue().getAsJsonObject();
+                Map<String, List<Key>> tracks = new HashMap<>();
+                for (Map.Entry<String, JsonElement> t : a.getAsJsonObject("tracks").entrySet()) {
+                    List<Key> keys = new ArrayList<>();
+                    for (JsonElement k : t.getValue().getAsJsonArray()) {
+                        JsonArray ka = k.getAsJsonArray();
+                        keys.add(new Key(ka.get(0).getAsDouble(),
+                                vec(ka.get(1).getAsJsonArray()), vec(ka.get(2).getAsJsonArray())));
+                    }
+                    keys.sort(Comparator.comparingDouble(Key::time));
+                    tracks.put(t.getKey(), keys);
+                }
+                clips.put(e.getKey(), new Clip(e.getKey(), a.get("length").getAsDouble(),
+                        a.get("loop").getAsBoolean(), tracks));
+            }
+            Map<String, String> aliases = new HashMap<>();
+            if (root.has("aliases")) {
+                for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("aliases").entrySet()) {
+                    aliases.put(e.getKey(), e.getValue().getAsString());
+                }
+            }
+            models.put(kind, new ModelDef(kind, bones, clips, aliases));
+        } catch (Exception ex) {
+            plugin.getLogger().warning("Anim model " + kind + " load fail: " + ex.getMessage());
+        }
+    }
+
+    private static float[] vec(JsonArray a) {
+        return new float[]{a.get(0).getAsFloat(), a.get(1).getAsFloat(), a.get(2).getAsFloat()};
+    }
+
+    /** Jar ke resourcepack/ folder se zip generate karo data folder me. */
+    private void generatePack() {
+        try {
+            File jar = new File(getClass().getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+            packFile = new File(plugin.getDataFolder(), "drdoom-resourcepack.zip");
+            plugin.getDataFolder().mkdirs();
+            int count = 0;
+            try (JarFile jf = new JarFile(jar);
+                 ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(packFile))) {
+                var entries = jf.entries();
+                while (entries.hasMoreElements()) {
+                    JarEntry e = entries.nextElement();
+                    if (!e.getName().startsWith("resourcepack/") || e.isDirectory()) continue;
+                    ZipEntry entry = new ZipEntry(e.getName().substring("resourcepack/".length()));
+                    entry.setTime(1766707200000L); // fixed: sha1 har restart pr same
+                    zip.putNextEntry(entry);
+                    try (InputStream in = jf.getInputStream(e)) { in.transferTo(zip); }
+                    zip.closeEntry();
+                    count++;
+                }
+            }
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            packSha1 = HexFormat.of().formatHex(md.digest(java.nio.file.Files.readAllBytes(packFile.toPath())));
+            plugin.getLogger().info("Resource pack generated: " + packFile.getPath()
+                    + " (" + count + " files, " + packFile.length() + " bytes)");
+        } catch (Exception ex) {
+            packFile = null;
+            plugin.getLogger().warning("Resource pack generate fail: " + ex.getMessage());
+        }
+    }
+
+    private void removeLeftovers() {
+        for (World w : Bukkit.getWorlds()) {
+            for (Entity e : w.getEntities()) {
+                if (e.getPersistentDataContainer().has(boneKey, PersistentDataType.STRING)) e.remove();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ public API
+    public boolean autoAttachEnabled() {
+        return plugin.getConfig().getBoolean("animations.enabled", false);
+    }
+
+    /** Demo/standalone model spawn karo. */
+    public Instance spawn(String kind, Location at, float yaw) {
+        ModelDef def = models.get(kind);
+        if (def == null || at.getWorld() == null) return null;
+        at.getChunk().load();
+        Instance in = new Instance(kind);
+        in.base = at.clone();
+        in.yaw = yaw;
+        in.scale = (float) plugin.getConfig().getDouble("animations.scale." + kind, 1.0);
+        buildBones(in, def, at);
+        instances.add(in);
+        play(in, "spawn");
+        return in;
+    }
+
+    /** Boss entity pr animated model chipkao (config enabled ho tabhi). */
+    public Instance attach(Entity host, String kind) {
+        if (!autoAttachEnabled() || host == null) return null;
+        detach(host);
+        Instance in = spawn(kind, host.getLocation(), host.getLocation().getYaw());
+        if (in == null) return null;
+        in.host = host;
+        in.lastHostLoc = host.getLocation();
+        byHost.put(host.getUniqueId(), in);
+        if (plugin.getConfig().getBoolean("animations.hide-host", true)) {
+            host.setInvisible(true);
+        }
+        return in;
+    }
+
+    public void detach(Entity host) {
+        if (host == null) return;
+        Instance in = byHost.remove(host.getUniqueId());
+        if (in != null) {
+            remove(in, true);
+            if (host.isValid()) host.setInvisible(false);
+        }
+    }
+
+    /** Host pr animation chalao (cast/slash/slam/chaos/grab/hex/rift...). */
+    public boolean playOnHost(Entity host, String clip) {
+        Instance in = host == null ? null : byHost.get(host.getUniqueId());
+        return in != null && play(in, clip);
+    }
+
+    public boolean play(Instance in, String clipName) {
+        ModelDef def = models.get(in.kind);
+        if (def == null) return false;
+        String name = def.aliases().getOrDefault(clipName.toLowerCase(Locale.ROOT),
+                clipName.toLowerCase(Locale.ROOT));
+        Clip clip = def.clips().get(name);
+        if (clip == null) return false;
+        if (in.clip.equals(name) && clip.loop()) return true;
+        in.prevClip = in.clip;
+        in.clip = name;
+        in.oneShot = !clip.loop();
+        in.clipStartTick = Bukkit.getCurrentTick();
+        in.blendStartTick = Bukkit.getCurrentTick();
+        return true;
+    }
+
+    public void clearDemo() {
+        if (demoTask != null) { demoTask.cancel(); demoTask = null; }
+        for (Instance in : new ArrayList<>(instances)) {
+            if (in.demo) remove(in, true);
+        }
+    }
+
+    private void remove(Instance in, boolean fromList) {
+        for (ItemDisplay d : in.bones.values()) if (d.isValid()) d.remove();
+        in.bones.clear();
+        if (in.host != null) byHost.remove(in.host.getUniqueId());
+        if (fromList) instances.remove(in);
+    }
+
+    private void buildBones(Instance in, ModelDef def, Location at) {
+        World world = at.getWorld();
+        int brightness = plugin.getConfig().getInt("animations.brightness", 15);
+        boolean glow = plugin.getConfig().getBoolean("animations.glow", false);
+        for (BoneDef bone : def.bones()) {
+            ItemStack item = new ItemStack(Material.PAPER);
+            ItemMeta meta = item.getItemMeta();
+            meta.setItemModel(new NamespacedKey("drdoom", in.kind));
+            var cmd = meta.getCustomModelDataComponent();
+            cmd.setStrings(List.of(bone.name()));
+            meta.setCustomModelDataComponent(cmd);
+            item.setItemMeta(meta);
+            ItemDisplay display = world.spawn(at, ItemDisplay.class, d -> {
+                d.setItemStack(item);
+                d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+                d.setBillboard(Display.Billboard.FIXED);
+                d.setViewRange(2.0f);
+                d.setShadowRadius(0.35f);
+                d.setShadowStrength(0.6f);
+                d.setInterpolationDuration(2);
+                d.setTeleportDuration(2);
+                if (brightness >= 0) {
+                    d.setBrightness(new Display.Brightness(
+                            Math.min(15, brightness), Math.min(15, brightness)));
+                }
+                if (glow) {
+                    d.setGlowing(true);
+                    d.setGlowColorOverride(in.kind.equals("wanda")
+                            ? Color.fromRGB(255, 40, 80) : Color.fromRGB(40, 220, 110));
+                }
+                d.setPersistent(true);
+                d.getPersistentDataContainer().set(boneKey, PersistentDataType.STRING,
+                        in.kind + ":" + bone.name());
+            });
+            in.bones.put(bone.name(), display);
+        }
+    }
+
+    // ------------------------------------------------------------ tick / pose
+    private void tick() {
+        long now = Bukkit.getCurrentTick();
+        for (Instance in : new ArrayList<>(instances)) {
+            if (in.host != null) {
+                if (!in.host.isValid()) { detach(in.host); continue; }
+                Location hl = in.host.getLocation();
+                double speed = in.lastHostLoc == null ? 0
+                        : hl.distanceSquared(in.lastHostLoc);
+                in.lastHostLoc = hl.clone();
+                in.base = hl;
+                in.yaw = hl.getYaw();
+                if (!in.oneShot) {
+                    play(in, speed > 0.004 ? "walk" : "idle");
+                }
+            }
+            ModelDef def = models.get(in.kind);
+            if (def == null) continue;
+            // Chunk unload pr bone gayab ho jaye to chunk wapas load
+            // hote hi rebuild kar do (demo khada rahega).
+            if (in.base.getWorld() != null
+                    && in.base.getWorld().isChunkLoaded(in.base.getBlockX() >> 4, in.base.getBlockZ() >> 4)
+                    && in.boneCount() < def.bones().size()) {
+                for (Entity e : in.base.getWorld().getNearbyEntities(in.base, 4, 4, 4)) {
+                    String tag = e.getPersistentDataContainer()
+                            .get(boneKey, PersistentDataType.STRING);
+                    if (tag != null && tag.startsWith(in.kind + ":")) e.remove();
+                }
+                buildBones(in, def, in.base);
+            }
+            Clip clip = def.clips().get(in.clip);
+            if (clip == null) continue;
+            double t = (now - in.clipStartTick) / 20.0;
+            if (in.oneShot && t >= clip.length()) {
+                in.oneShot = false;
+                play(in, "idle");
+                clip = def.clips().get(in.clip);
+                t = 0;
+            }
+            Map<String, float[]> pose = sample(def, clip, t);
+            // crossfade pichhle clip se
+            double blend = Math.min(1.0, (now - in.blendStartTick) / 4.0);
+            if (blend < 1.0 && in.prevClip != null && def.clips().containsKey(in.prevClip)) {
+                Map<String, float[]> prev = sample(def, def.clips().get(in.prevClip),
+                        (now - in.clipStartTick) / 20.0 + 10.0);
+                for (Map.Entry<String, float[]> e : pose.entrySet()) {
+                    float[] p = prev.get(e.getKey());
+                    if (p == null) continue;
+                    float[] cur = e.getValue();
+                    for (int i = 0; i < 6; i++) {
+                        cur[i] = (float) (p[i] + (cur[i] - p[i]) * blend);
+                    }
+                }
+            }
+            applyPose(in, def, pose);
+        }
+    }
+
+    /** Pose: bone -> [rx,ry,rz,tx,ty,tz]. */
+    private Map<String, float[]> sample(ModelDef def, Clip clip, double time) {
+        double t = clip.loop()
+                ? ((time % clip.length()) + clip.length()) % clip.length()
+                : Math.min(time, clip.length());
+        Map<String, float[]> pose = new HashMap<>();
+        for (BoneDef b : def.bones()) pose.put(b.name(), new float[6]);
+        pose.put("__root", new float[6]);
+        for (Map.Entry<String, List<Key>> e : clip.tracks().entrySet()) {
+            List<Key> keys = e.getValue();
+            if (keys.isEmpty()) continue;
+            Key a = keys.get(0), b = keys.get(keys.size() - 1);
+            if (t <= a.time()) { b = a; }
+            else if (t >= b.time()) { a = b; }
+            else {
+                for (int i = 0; i + 1 < keys.size(); i++) {
+                    if (t >= keys.get(i).time() && t <= keys.get(i + 1).time()) {
+                        a = keys.get(i); b = keys.get(i + 1); break;
+                    }
+                }
+            }
+            double span = Math.max(1e-6, b.time() - a.time());
+            double f = Math.max(0, Math.min(1, (t - a.time()) / span));
+            f = f * f * (3 - 2 * f); // smoothstep
+            float[] out = pose.computeIfAbsent(e.getKey(), k -> new float[6]);
+            for (int i = 0; i < 3; i++) {
+                out[i] = (float) (a.rot()[i] + (b.rot()[i] - a.rot()[i]) * f);
+                out[3 + i] = (float) (a.pos()[i] + (b.pos()[i] - a.pos()[i]) * f);
+            }
+        }
+        return pose;
+    }
+
+    private void applyPose(Instance in, ModelDef def, Map<String, float[]> pose) {
+        float[] root = pose.getOrDefault("__root", new float[6]);
+        Matrix4f rootM = new Matrix4f()
+                .translate(root[3], root[4], root[5])
+                .rotateY((float) Math.toRadians(-in.yaw))
+                .rotateYXZ((float) Math.toRadians(root[1]),
+                        (float) Math.toRadians(root[0]),
+                        (float) Math.toRadians(root[2]))
+                .scale(in.scale);
+        Map<String, Matrix4f> world = new HashMap<>();
+        for (BoneDef bone : def.bones()) {
+            float[] p = pose.getOrDefault(bone.name(), new float[6]);
+            Matrix4f parent = bone.parent() == null ? rootM : world.get(bone.parent());
+            Matrix4f m = new Matrix4f(parent)
+                    .translate(bone.pivot()[0] + p[3], bone.pivot()[1] + p[4],
+                            bone.pivot()[2] + p[5])
+                    .rotateYXZ((float) Math.toRadians(p[1]),
+                            (float) Math.toRadians(p[0]),
+                            (float) Math.toRadians(p[2]));
+            world.put(bone.name(), m);
+            ItemDisplay display = in.bones.get(bone.name());
+            if (display == null || !display.isValid()) continue;
+            if (!display.getLocation().getWorld().equals(in.base.getWorld())
+                    || display.getLocation().distanceSquared(in.base) > 0.0001) {
+                Location at = in.base.clone();
+                at.setYaw(0); at.setPitch(0);
+                display.teleport(at);
+            }
+            Vector3f translation = m.getTranslation(new Vector3f());
+            Quaternionf rotation = m.getUnnormalizedRotation(new Quaternionf());
+            Vector3f scale = m.getScale(new Vector3f());
+            display.setInterpolationDelay(0);
+            display.setTransformation(new Transformation(
+                    translation, rotation, scale, new Quaternionf()));
+            if (bone.name().equals("head")) in.lastHeadOffset = translation;
+        }
+    }
+
+    // ------------------------------------------------------------ demo
+    private void startDemo(Location centre, float yaw) {
+        clearDemo();
+        double rad = Math.toRadians(yaw);
+        double sideX = Math.cos(rad), sideZ = Math.sin(rad);
+        Instance doom = spawn("doom", centre.clone().add(sideX * 1.6, 0, sideZ * 1.6), yaw);
+        Instance wanda = spawn("wanda", centre.clone().add(-sideX * 1.6, 0, -sideZ * 1.6), yaw);
+        if (doom != null) doom.demo = true;
+        if (wanda != null) wanda.demo = true;
+        String[][] steps = {
+                {"idle", "idle"}, {"cast", "chaos"}, {"slash", "cast"},
+                {"slam", "hex"}, {"revive", "grab"}, {"walk", "walk"},
+                {"cast", "rift"}, {"idle", "idle"},
+        };
+        demoStep = 0;
+        demoTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            String[] step = steps[demoStep % steps.length];
+            demoStep++;
+            if (doom != null && doom.boneCount() > 0) play(doom, step[0]);
+            if (wanda != null && wanda.boneCount() > 0) play(wanda, step[1]);
+        }, 40L, 64L);
+    }
+
+    public List<String> statusLines() {
+        List<String> lines = new ArrayList<>();
+        lines.add("Anim: models=" + models.keySet() + " instances=" + instances.size()
+                + " auto-attach=" + autoAttachEnabled()
+                + " pack=" + (packFile == null ? "none" : packFile.length() + "B")
+                + " sha1=" + packSha1);
+        for (Instance in : instances) {
+            lines.add(" - " + in.kind + " clip=" + in.clip
+                    + " bones=" + in.boneCount() + "/" + models.get(in.kind).bones().size()
+                    + " host=" + (in.host == null ? "demo" : in.host.getType())
+                    + " at=" + in.base.getBlockX() + "," + in.base.getBlockY() + "," + in.base.getBlockZ()
+                    + " headOffset=" + String.format(Locale.ROOT, "%.2f,%.2f,%.2f",
+                            in.lastHeadOffset.x, in.lastHeadOffset.y, in.lastHeadOffset.z));
+        }
+        return lines;
+    }
+
+    // ------------------------------------------------------------ command
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 0) {
+            sender.sendMessage("Usage: /doomanim <demo|spawn|play|clear|status|pack> ...");
+            return true;
+        }
+        switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "status" -> statusLines().forEach(sender::sendMessage);
+            case "clear" -> { clearDemo(); sender.sendMessage("Anim demo clear."); }
+            case "demo" -> {
+                Location at = parseLocation(sender, args, 1);
+                if (at == null) return true;
+                float yaw = args.length > 5 ? parseFloat(args[5], 0)
+                        : (sender instanceof Player p ? p.getLocation().getYaw() : 0);
+                startDemo(at, yaw);
+                sender.sendMessage("Anim demo: Doom + Wanda at "
+                        + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ()
+                        + " (pack chahiye warna paper dikhega)");
+            }
+            case "spawn" -> {
+                if (args.length < 2) { sender.sendMessage("Usage: /doomanim spawn <doom|wanda> [x y z yaw]"); return true; }
+                Location at = parseLocation(sender, args, 2);
+                if (at == null) return true;
+                float yaw = args.length > 6 ? parseFloat(args[6], 0)
+                        : (sender instanceof Player p ? p.getLocation().getYaw() : 0);
+                Instance in = spawn(args[1].toLowerCase(Locale.ROOT), at, yaw);
+                if (in == null) { sender.sendMessage("Model nai mila: " + args[1]); return true; }
+                in.demo = true;
+                sender.sendMessage("Spawned animated " + in.kind + " bones=" + in.boneCount());
+            }
+            case "play" -> {
+                if (args.length < 3) { sender.sendMessage("Usage: /doomanim play <doom|wanda|all> <anim>"); return true; }
+                int n = 0;
+                for (Instance in : instances) {
+                    if (args[1].equalsIgnoreCase("all") || in.kind.equalsIgnoreCase(args[1])) {
+                        if (play(in, args[2])) n++;
+                    }
+                }
+                sender.sendMessage("Playing " + args[2] + " on " + n + " model(s).");
+            }
+            case "pack" -> sendPack(sender, args);
+            default -> sender.sendMessage("Usage: /doomanim <demo|spawn|play|clear|status|pack> ...");
+        }
+        return true;
+    }
+
+    private void sendPack(CommandSender sender, String[] args) {
+        String url = plugin.getConfig().getString("animations.pack-url", "");
+        Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1])
+                : (sender instanceof Player p ? p : null);
+        if (url == null || url.isBlank()) {
+            sender.sendMessage(Component.text("Pack ready hai: plugins/DrDoom/drdoom-resourcepack.zip"
+                    + " sha1=" + packSha1 + " — config me animations.pack-url set karo"
+                    + " (hosted URL) fir /doomanim pack se bheja jayega.", NamedTextColor.YELLOW));
+            return;
+        }
+        if (target == null) { sender.sendMessage("Player nai mila."); return; }
+        byte[] hash = HexFormat.of().parseHex(packSha1);
+        target.setResourcePack(url, hash,
+                Component.text("One For All SMP - Doom & Wanda models"),
+                plugin.getConfig().getBoolean("animations.pack-force", false));
+        sender.sendMessage("Pack bheja " + target.getName() + " ko.");
+    }
+
+    private Location parseLocation(CommandSender sender, String[] args, int from) {
+        if (args.length >= from + 3) {
+            World world = sender instanceof Player p ? p.getWorld()
+                    : Bukkit.getWorlds().get(0);
+            try {
+                return new Location(world, Double.parseDouble(args[from]),
+                        Double.parseDouble(args[from + 1]), Double.parseDouble(args[from + 2]));
+            } catch (NumberFormatException ex) {
+                sender.sendMessage("Coords galat hai.");
+                return null;
+            }
+        }
+        if (sender instanceof Player p) {
+            return p.getLocation().add(p.getLocation().getDirection().multiply(4));
+        }
+        sender.sendMessage("Console se coords do: x y z [yaw]");
+        return null;
+    }
+
+    private static float parseFloat(String s, float fallback) {
+        try { return Float.parseFloat(s); } catch (NumberFormatException e) { return fallback; }
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (args.length == 1) return List.of("demo", "spawn", "play", "clear", "status", "pack");
+        if (args.length == 2 && (args[0].equals("spawn") || args[0].equals("play"))) {
+            return List.of("doom", "wanda", "all");
+        }
+        if (args.length == 3 && args[0].equals("play")) {
+            ModelDef def = models.get(args[1].toLowerCase(Locale.ROOT));
+            return def == null ? List.of("idle", "cast") : new ArrayList<>(def.clips().keySet());
+        }
+        return List.of();
+    }
+}

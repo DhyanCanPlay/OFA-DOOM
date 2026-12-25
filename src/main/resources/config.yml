@@ -182,3 +182,22 @@ events:
     doom-hit-hearts: 8.0
   nether:
     any-world-test: false
+
+animations:
+  # Resource-pack animated models (Doom/Wanda custom 3D + keyframe
+  # animations, apna system DrDoom plugin ke andar).
+  # enabled=true tabhi boss pr model lagega aur mannequin hide hoga.
+  # Pehle pack players tak pahunchao, warna bina pack walo ko paper
+  # dikhega / boss invisible lagega. Demo ke liye /doomanim demo.
+  enabled: false
+  hide-host: true
+  brightness: 15
+  glow: false
+  scale:
+    doom: 1.0
+    wanda: 0.92
+  # Pack zip enable pr plugins/DrDoom/drdoom-resourcepack.zip me
+  # generate hota hai. Use kahin host karke URL yaha dalo, fir
+  # /doomanim pack [player] se bheja jayega (sha1 auto).
+  pack-url: ""
+  pack-force: false

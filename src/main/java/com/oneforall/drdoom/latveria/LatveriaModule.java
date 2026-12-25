@@ -308,6 +308,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
                     .append(Component.text("Enough. Doom himself will end this.",
                             NamedTextColor.GREEN)));
             target.playSound(target.getLocation(), Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 1f, 0.7f);
+            if (f.doom != null) host.anim().playOnHost(f.doom, "slam");
             getLogger().info(target.getName() + " 2 minute se andar hai, Doom ka prahar shuru.");
         }
         if (f.wandaSent) return;
@@ -388,6 +389,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
         guard.customName(Component.text(name, color, TextDecoration.BOLD));
         guard.setCustomNameVisible(true);
         applyLook(guard, kind);
+        if (kind.equals("doom")) host.anim().attach(guard, "doom");
         // green smoke arrival
         world.spawnParticle(Particle.DUST, spot.clone().add(0, 1, 0), 80, 0.5, 1.0, 0.5,
                 new Particle.DustOptions(Color.fromRGB(30, 200, 80), 2.4f));
@@ -594,6 +596,9 @@ public final class LatveriaModule implements Listener, CommandExecutor {
                 f.healWitches.add(witch);
             }
         }
+        // Disguise me animated Doom model hata do, warna pehchan ho jayegi.
+        host.anim().detach(doom);
+        doom.setInvisible(false);
         // Disguise: Doom witch jesa dikhega
         if (doom instanceof Mannequin m) {
             ResolvableProfile witchProfile = profileFor("witch");
@@ -622,6 +627,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             applyLook(m, "doom");
         }
         doom.customName(Component.text("Dr Doom", NamedTextColor.GOLD, TextDecoration.BOLD));
+        host.anim().attach(doom, "doom");
         if (target != null && target.isOnline()) {
             target.sendMessage(Component.text("<Dr Doom> ", NamedTextColor.DARK_GREEN, TextDecoration.BOLD)
                     .append(Component.text(playerFailed

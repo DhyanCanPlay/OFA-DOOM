@@ -19,6 +19,10 @@ commands:
     description: Wanda boss control.
     usage: /wanda <spawn|kill|status>
     permission: drdoom.admin
+  doomanim:
+    description: Resource-pack animated Doom/Wanda models.
+    usage: /doomanim <demo|spawn|play|clear|status|pack>
+    permission: drdoom.admin
   doomevent:
     description: Doom story event tests.
     usage: /doomevent <endtest|nethertest|clear>

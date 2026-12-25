@@ -13,6 +13,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import com.oneforall.drdoom.anim.AnimManager;
 import com.oneforall.drdoom.latveria.LatveriaModule;
 
 /**
@@ -27,6 +28,7 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
     private NamespacedKey watcherKey;
     private WatcherManager watcherManager;
     private LatveriaModule latveria;
+    private AnimManager anim;
 
     @Override
     public void onEnable() {
@@ -44,6 +46,14 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
 
         getServer().getPluginManager().registerEvents(this, this);
         watcherManager.start();
+
+        // Resource-pack animation system bhi isi plugin me hai.
+        anim = new AnimManager(this);
+        anim.enable();
+        if (getCommand("doomanim") != null) {
+            getCommand("doomanim").setExecutor(anim);
+            getCommand("doomanim").setTabCompleter(anim);
+        }
 
         // Ek hi plugin sab karta hai: Latveria guard + Wanda boss +
         // End/Nether story events isi DrDoom plugin ke andar hai.
@@ -64,6 +74,9 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
         }
         if (latveria != null) {
             latveria.disable();
+        }
+        if (anim != null) {
+            anim.disable();
         }
     }
 
@@ -86,6 +99,8 @@ public final class DrDoomPlugin extends JavaPlugin implements Listener {
     public NamespacedKey watcherKey() {
         return watcherKey;
     }
+
+    public AnimManager anim() { return anim; }
 
     public WatcherManager watcherManager() {
         return watcherManager;

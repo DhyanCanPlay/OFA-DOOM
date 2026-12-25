@@ -150,11 +150,13 @@ public final class WandaBoss {
         burst(at.clone().add(0, 1, 0), 120, 2.6f);
         world.playSound(at, Sound.ENTITY_WITHER_SPAWN, 0.7f, 0.8f);
         sayNearby("I'll meet you in hell.");
+        plugin.host().anim().attach(boss, "wanda");
         plugin.getLogger().info("Wanda boss spawned HP=" + hp + " at "
                 + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ());
     }
 
     public void kill(boolean announce) {
+        plugin.host().anim().detach(boss);
         if (boss != null && boss.isValid()) {
             if (announce) sayNearby("I'll meet you in hell.");
             boss.remove();
@@ -327,6 +329,14 @@ public final class WandaBoss {
         cooldowns.put(move, now + cooldownMs(move));
         if (move == Move.HEX) nextHex = now + 30000;
         boss.getWorld().playSound(boss.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 0.6f);
+        // Move ke hisaab se animated model ka clip (pack wala system).
+        plugin.host().anim().playOnHost(boss, switch (move) {
+            case SLAM -> "grab";
+            case DEBRIS, SNARE -> "chaos";
+            case RIFT -> "rift";
+            case ORBITAL, HEX -> "hex";
+            case REPULSE, WAVE, BOLTS -> "cast";
+        });
     }
 
     private void execute(long now) {
