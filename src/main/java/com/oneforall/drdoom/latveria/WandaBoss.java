@@ -45,7 +45,7 @@ import com.oneforall.drdoom.DeathAttribution;
 
 /**
  * Wanda (Scarlet Witch) AI boss. FSM brain, distance moveset,
- * anti-bow defense, phase 2 hover + Hex dome. HP 500 default
+ * anti-bow defense, phase 2 hover + Hex dome. HP 800 default
  * (4 logo ki team ko ~10 minute), attacks heavy.
  */
 public final class WandaBoss {
@@ -59,6 +59,13 @@ public final class WandaBoss {
     private BossBar bar;
     private State state = State.IDLE;
     private Player target;
+    // Multi-target: saare nearby fighters list me, primary target
+    // threat (kisne kitna mara) + closeness se banta hai aur rotate
+    // bhi hota hai — ek hi bande pr atki nai rahegi.
+    private final List<Player> targets = new ArrayList<>();
+    private final Map<UUID, Double> threat = new HashMap<>();
+    private final Map<UUID, Deque<Long>> antiBowByShooter = new HashMap<>();
+    private long nextMeleeDodgeAt;
     private Move pendingMove;
     private long stateUntil;
     private long nextTargetPick;
@@ -108,6 +115,42 @@ public final class WandaBoss {
                 .has(bossKey, PersistentDataType.BYTE);
     }
 
+    /** Player bed/respawn/door TP ho gaya: use bhool jao, peeche mat jao. */
+    public void forget(Player p) {
+        targets.removeIf(t -> t.getUniqueId().equals(p.getUniqueId()));
+        threat.remove(p.getUniqueId());
+        if (target != null && target.getUniqueId().equals(p.getUniqueId())) {
+            target = targets.isEmpty() ? null : targets.get(0);
+        }
+    }
+
+    /** Kisne mara, utna threat; paas se melee hit pr kabhi sidestep dodge. */
+    public void onDamagedBy(Player attacker, double damage) {
+        if (!active() || attacker == null) return;
+        threat.merge(attacker.getUniqueId(), damage, Double::sum);
+        if (!targets.contains(attacker)
+                && attacker.getWorld() == boss.getWorld()
+                && attacker.getLocation().distance(boss.getLocation()) <= 40) {
+            targets.add(attacker);
+        }
+        long now = System.currentTimeMillis();
+        if (now >= nextMeleeDodgeAt
+                && attacker.getLocation().distance(boss.getLocation()) <= 4.5
+                && random.nextDouble() < 0.45) {
+            nextMeleeDodgeAt = now + 2500;
+            Vector away = boss.getLocation().toVector()
+                    .subtract(attacker.getLocation().toVector()).setY(0);
+            if (away.lengthSquared() < 0.01) away = new Vector(1, 0, 0);
+            Vector side = away.clone().normalize()
+                    .crossProduct(new Vector(0, 1, 0));
+            if (random.nextBoolean()) side.multiply(-1);
+            dodgeVector = away.normalize().multiply(0.6)
+                    .add(side.multiply(0.8)).normalize();
+            dodgeUntil = now + 300L;
+            burst(boss.getLocation().add(0, 1, 0), 35, 2f);
+        }
+    }
+
     public void spawn(Location at) {
         kill(false);
         World world = at.getWorld();
@@ -122,7 +165,7 @@ public final class WandaBoss {
         boss.setRemoveWhenFarAway(false);
         boss.setDescription(Component.empty());
         boss.getPersistentDataContainer().set(bossKey, PersistentDataType.BYTE, (byte) 1);
-        double hp = plugin.getConfig().getDouble("wanda.max-health", 500);
+        double hp = plugin.getConfig().getDouble("wanda.max-health", 800);
         var maxHp = boss.getAttribute(Attribute.MAX_HEALTH);
         if (maxHp != null) maxHp.setBaseValue(hp);
         var kb = boss.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
@@ -183,6 +226,9 @@ public final class WandaBoss {
         if (boss != null) boss.getLocation().getChunk().setForceLoaded(false);
         boss = null;
         target = null;
+        targets.clear();
+        threat.clear();
+        antiBowByShooter.clear();
         state = State.IDLE;
     }
 
@@ -242,15 +288,36 @@ public final class WandaBoss {
     }
 
     private void pickTarget() {
-        Player best = null;
-        double bestDist = 40;
+        targets.clear();
         for (Player p : boss.getWorld().getPlayers()) {
             if (p.getGameMode() != org.bukkit.GameMode.SURVIVAL
                     && p.getGameMode() != org.bukkit.GameMode.ADVENTURE) continue;
-            double d = p.getLocation().distance(boss.getLocation());
-            if (d < bestDist) { bestDist = d; best = p; }
+            if (p.isDead()) continue;
+            if (p.getLocation().distance(boss.getLocation()) <= 40) targets.add(p);
         }
-        target = best;
+        // Threat dheere dheere decay, purana attacker hamesha top nai.
+        threat.replaceAll((id, v) -> v * 0.85);
+        threat.entrySet().removeIf(e -> e.getValue() < 0.5);
+        if (targets.isEmpty()) { target = null; return; }
+        // Score = threat + paas hone ka bonus. Kabhi kabhi dusre
+        // fighter pr switch, taaki sabko attack mile.
+        targets.sort((a, b) -> Double.compare(score(b), score(a)));
+        target = targets.get(0);
+        if (targets.size() > 1 && random.nextDouble() < 0.35) {
+            target = targets.get(1 + random.nextInt(targets.size() - 1));
+        }
+    }
+
+    private double score(Player p) {
+        double dist = p.getLocation().distance(boss.getLocation());
+        return threat.getOrDefault(p.getUniqueId(), 0.0)
+                + Math.max(0, 40 - dist) * 0.15;
+    }
+
+    /** i-wa target round-robin: moves alag alag logo pr bantein. */
+    private Player targetAt(int i) {
+        if (targets.isEmpty()) return target;
+        return targets.get(Math.floorMod(i, targets.size()));
     }
 
     private boolean ready(Move m, long now) {
@@ -388,7 +455,8 @@ public final class WandaBoss {
         // Door ho to pehle chaos dash se player ke paas aayegi,
         // fir repulse — close-range move rotation se bahar nai hoga.
         if (target != null && target.isOnline()
-                && boss.getLocation().distance(target.getLocation()) > 6) {
+                && boss.getLocation().distance(target.getLocation()) > 6
+                && boss.getLocation().distance(target.getLocation()) <= 32) {
             Vector away = boss.getLocation().toVector()
                     .subtract(target.getLocation().toVector()).setY(0);
             if (away.lengthSquared() < 0.01) away = new Vector(1, 0, 0);
@@ -412,7 +480,13 @@ public final class WandaBoss {
     }
 
     private void slam() {
-        Player victim = target;
+        // Do logo tak ek sath grab-slam, alag alag target.
+        int n = Math.min(2, Math.max(1, targets.size()));
+        for (int i = 0; i < n; i++) slamOne(targetAt(i));
+    }
+
+    private void slamOne(Player victim) {
+        if (victim == null || !victim.isOnline() || victim.isDead()) return;
         DeathAttribution.record(victim, "Wanda", NamedTextColor.RED);
         victim.setVelocity(new Vector(0, 0.9, 0));
         victim.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 30, 3));
@@ -451,7 +525,9 @@ public final class WandaBoss {
             FallingBlock fb = blocks.get(i);
             tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
                 if (!fb.isValid()) return;
-                Location aim = victim.isOnline() ? victim.getLocation().add(0, 1, 0)
+                Player aimAt = targetAt(blocks.indexOf(fb));
+                Location aim = aimAt != null && aimAt.isOnline()
+                        ? aimAt.getLocation().add(0, 1, 0)
                         : fb.getLocation();
                 fb.setGravity(true);
                 fb.setVelocity(aim.toVector().subtract(fb.getLocation().toVector())
@@ -470,7 +546,11 @@ public final class WandaBoss {
     }
 
     private void snare() {
-        Location centre = target.getLocation().clone();
+        int n = Math.min(2, Math.max(1, targets.size()));
+        for (int i = 0; i < n; i++) snareAt(targetAt(i).getLocation().clone());
+    }
+
+    private void snareAt(Location centre) {
         ring(centre, 2.5, 40);
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
             for (Player p : boss.getWorld().getPlayers()) {
@@ -510,10 +590,12 @@ public final class WandaBoss {
 
     private void boltBarrage() {
         for (int i = 0; i < 3; i++) {
+            final int idx = i;
             tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
-                if (!active() || target == null || !target.isOnline()) return;
+                Player victim = targetAt(idx);
+                if (!active() || victim == null || !victim.isOnline()) return;
                 Location from = boss.getEyeLocation();
-                Vector vel = target.getLocation().add(0, 1.2, 0).toVector()
+                Vector vel = victim.getLocation().add(0, 1.2, 0).toVector()
                         .subtract(from.toVector()).normalize().multiply(1.15);
                 bolts.add(new Bolt(from, vel, dmg("bolt", 12)));
                 boss.getWorld().playSound(from, Sound.ENTITY_BLAZE_SHOOT, 0.8f, 0.7f);
@@ -551,7 +633,10 @@ public final class WandaBoss {
         boss.setInvulnerable(true);
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
             if (!active()) return;
+            // Target bed/door TP ho gaya ho to uske peeche mat jao.
             Location dest = target != null && target.isOnline()
+                    && target.getWorld() == boss.getWorld()
+                    && target.getLocation().distance(bossAt) <= 32
                     ? behindTarget(target) : bossAt;
             boss.teleport(dest);
             boss.setInvisible(false);
@@ -577,8 +662,12 @@ public final class WandaBoss {
 
     private void orbital() {
         List<Location> spots = new ArrayList<>();
-        spots.add(target.getLocation().clone());
-        for (int i = 0; i < 2; i++) {
+        // Har fighter ke upar ek beam (max 3), baaki random jagah.
+        int onTargets = Math.min(3, Math.max(1, targets.size()));
+        for (int i = 0; i < onTargets; i++) {
+            spots.add(targetAt(i).getLocation().clone());
+        }
+        for (int i = spots.size(); i < 3; i++) {
             spots.add(target.getLocation().clone().add(
                     random.nextInt(11) - 5, 0, random.nextInt(11) - 5));
         }
@@ -660,7 +749,6 @@ public final class WandaBoss {
                 && now - antiBowReactions.peekFirst() >= 60000L) {
             antiBowReactions.removeFirst();
         }
-        if (antiBowReactions.size() >= 2) return;
         if (now < antiBowReadyAt) return;
         for (Entity e : boss.getNearbyEntities(10, 10, 10)) {
             if (!(e instanceof AbstractArrow arrow)) continue;
@@ -673,6 +761,20 @@ public final class WandaBoss {
             if (dist >= 6) continue;
             double dot = vel.clone().normalize().dot(toBoss.normalize());
             if (dot <= 0.94) continue;
+            // Cap har shooter ke hisaab se: 2/min per banda, taaki
+            // team ke saare arrows ek hi cap me na atkein, aur ek
+            // banda spam karke saari reactions bhi na kha jaye.
+            UUID shooterId = arrow.getShooter() instanceof Player sp
+                    ? sp.getUniqueId() : null;
+            if (shooterId != null) {
+                Deque<Long> mine = antiBowByShooter
+                        .computeIfAbsent(shooterId, k -> new ArrayDeque<>());
+                while (!mine.isEmpty() && now - mine.peekFirst() >= 60000L) {
+                    mine.removeFirst();
+                }
+                if (mine.size() >= 2) continue;
+                mine.addLast(now);
+            }
             antiBowReactions.addLast(now);
             antiBowReadyAt = now + 500;
             state = State.REACTING_DEFENSE;
@@ -808,17 +910,40 @@ public final class WandaBoss {
         double bob = Math.sin(now / 420.0) * 0.22;
 
         if (hasTarget) {
-            Location targetAt = target.getLocation();
-            double distance = at.distance(targetAt);
-            if (distance > 64) {
-                Vector away = at.toVector().subtract(targetAt.toVector()).setY(0);
-                if (away.lengthSquared() < 0.01) away = new Vector(1, 0, 0);
-                Location catchUp = targetAt.clone()
-                        .add(away.normalize().multiply(10));
-                catchUp.setY(targetAt.getY() + flyHeight + bob);
-                faceLocation(catchUp, targetAt.clone().add(0, 1.2, 0));
-                boss.teleport(catchUp);
+            // Bed/respawn/door TP wala bug fix: target door gaya to
+            // Wanda uske bed pr teleport nai karegi, yahi rukegi aur
+            // target bhool jayegi. Wapas range me aayega to fir legi.
+            if (at.distance(target.getLocation()) > 64) {
+                forget(target);
+                next.setY(at.getY() + Math.sin(now / 420.0) * 0.015);
+                boss.teleport(next);
                 return;
+            }
+            // Anchor = saare targets ka centre, retreat sabse paas
+            // wale threat se — team ke beech ghumegi, ek pr nai atkegi.
+            Location targetAt = target.getLocation();
+            if (targets.size() > 1) {
+                Vector sum = new Vector();
+                int count = 0;
+                for (Player t : targets) {
+                    if (t.isOnline() && !t.isDead()
+                            && t.getWorld() == boss.getWorld()) {
+                        sum.add(t.getLocation().toVector());
+                        count++;
+                    }
+                }
+                if (count > 0) {
+                    targetAt = sum.multiply(1.0 / count)
+                            .toLocation(boss.getWorld());
+                }
+            }
+            Player nearest = target;
+            double nearestDist = Double.MAX_VALUE;
+            for (Player t : targets) {
+                if (!t.isOnline() || t.isDead()
+                        || t.getWorld() != boss.getWorld()) continue;
+                double d = t.getLocation().distance(at);
+                if (d < nearestDist) { nearestDist = d; nearest = t; }
             }
 
             Vector toTarget = targetAt.toVector().subtract(at.toVector()).setY(0);
@@ -834,9 +959,13 @@ public final class WandaBoss {
             } else if (horizontal > desiredRange + 1.5) {
                 desiredStep = direction.clone().add(tangent.clone().multiply(0.18));
                 maxStep = horizontal > 24 ? 0.42 : 0.22;
-            } else if (horizontal < desiredRange - 1.5) {
-                // Retreat player sprint se slow hai, melee hit possible hai.
-                desiredStep = direction.clone().multiply(-0.75)
+            } else if (horizontal < desiredRange - 1.5 || nearestDist < 3.5) {
+                // Retreat sabse paas wale se, sprint se slow hai,
+                // melee hit possible hai.
+                Vector fromNearest = at.toVector()
+                        .subtract(nearest.getLocation().toVector()).setY(0);
+                if (fromNearest.lengthSquared() < 0.01) fromNearest = direction.clone().multiply(-1);
+                desiredStep = fromNearest.normalize().multiply(0.75)
                         .add(tangent.clone().multiply(0.45));
                 maxStep = 0.11;
             } else {
@@ -853,7 +982,7 @@ public final class WandaBoss {
             }
             double wantY = targetAt.getY() + flyHeight + bob;
             next.setY(at.getY() + Math.max(-0.18, Math.min(0.18, wantY - at.getY())));
-            faceLocation(next, targetAt.clone().add(0, 1.2, 0));
+            faceLocation(next, nearest.getLocation().clone().add(0, 1.2, 0));
         } else {
             next.setY(at.getY() + Math.sin(now / 420.0) * 0.015);
             next.setYaw(at.getYaw());

@@ -151,6 +151,14 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             e.setCancelled(true);
             return;
         }
+        if (wanda != null && wanda.isBoss(e.getEntity())
+                && e instanceof EntityDamageByEntityEvent by) {
+            Player attacker = null;
+            if (by.getDamager() instanceof Player pl) attacker = pl;
+            else if (by.getDamager() instanceof org.bukkit.entity.Projectile proj
+                    && proj.getShooter() instanceof Player pl) attacker = pl;
+            if (attacker != null) wanda.onDamagedBy(attacker, e.getDamage());
+        }
         if (events != null) events.onDragonDamage(e);
     }
 
@@ -181,7 +189,19 @@ public final class LatveriaModule implements Listener, CommandExecutor {
     }
     @EventHandler public void onJoin(PlayerJoinEvent e) { checkEntry(e.getPlayer()); }
     @EventHandler public void onTeleport(PlayerTeleportEvent e) {
+        // Bed/home/door TP: Wanda/guards peeche nai ayenge.
+        if (wanda != null && wanda.active() && e.getTo() != null
+                && wanda.entity().getWorld() != e.getTo().getWorld()) {
+            wanda.forget(e.getPlayer());
+        } else if (wanda != null && wanda.active() && e.getTo() != null
+                && e.getTo().distance(wanda.entity().getLocation()) > 64) {
+            wanda.forget(e.getPlayer());
+        }
         Bukkit.getScheduler().runTask(host, () -> checkEntry(e.getPlayer()));
+    }
+    @EventHandler public void onRespawn(org.bukkit.event.player.PlayerRespawnEvent e) {
+        // Death ke baad bed pr respawn: Wanda waha nai ayegi.
+        if (wanda != null && wanda.active()) wanda.forget(e.getPlayer());
     }
     @EventHandler public void onQuit(PlayerQuitEvent e) {
         inside.remove(e.getPlayer().getUniqueId());
@@ -317,7 +337,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
         f.wandaSent = true;
         // Wanda aayi matlab koi witch nai rahegi, aur ye halki
         // guard-Wanda nai hai: prime Wanda, wahi Nether wala full
-        // boss (500 HP, saare moves, bossbar, music).
+        // boss (800 HP, saare moves, bossbar, music).
         despawnWitches(f, target);
         sendPrimeWanda(f, target.getLocation());
         f.expiresAt = Math.max(f.expiresAt, now
@@ -357,7 +377,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
         wanda.spawn(at);
         f.primeWanda = true;
         getLogger().info("Prime Wanda boss deployed in Latveria, witches=0, HP="
-                + getConfig().getDouble("wanda.max-health", 500));
+                + getConfig().getDouble("wanda.max-health", 800));
     }
 
     private LivingEntity spawnGuard(Location spot, String kind) {
@@ -671,8 +691,10 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             for (int i = 0; i < guards.size(); i++) {
                 LivingEntity guard = guards.get(i);
                 if (!guard.isValid() || guard.isDead()) continue;
-                if (guard.getWorld() != anchor.getWorld()) {
-                    guard.teleport(desiredGuardSpot(guard, anchor, i, guards.size(), now));
+                if (guard.getWorld() != anchor.getWorld()
+                        || guard.getLocation().distance(anchor) > 64) {
+                    // Player bed/door TP ho gaya: guard peeche nai
+                    // jayega, force tick use saaf kar dega.
                     continue;
                 }
                 moveGuardSmooth(guard, anchor, i, guards.size(), now);
@@ -914,7 +936,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
                 if (sender instanceof Player p) {
                     wanda.spawn(p.getLocation().clone().add(6, flyHeight("wanda"), 0));
                     sender.sendMessage("Wanda boss spawned. HP "
-                            + getConfig().getDouble("wanda.max-health", 500));
+                            + getConfig().getDouble("wanda.max-health", 800));
                 } else {
                     World world = Bukkit.getWorld(getConfig().getString("zone.world", "world"));
                     if (world == null) { sender.sendMessage("World not found."); return true; }

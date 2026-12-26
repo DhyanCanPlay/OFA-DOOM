@@ -4,6 +4,20 @@ Version history of the DrDoom watcher plugin (One For All SMP, Paper 26.4.1).
 Versions v0.2.0–v0.6.0 were built and deployed live before being pushed here,
 so they land in one commit with this changelog instead of separate commits.
 
+## v1.2.1 — 26 Dec 2026
+- Bed TP bug fix: player bed/respawn/home TP ho jaye to Wanda aur
+  guards uske peeche bed pr teleport nai karenge (catch-up teleport
+  hata, respawn/teleport pr target forget, rift/repulse door target
+  pr dash nai).
+- Wanda multi-target: saare nearby fighters track, threat (kisne
+  kitna mara) + closeness se primary target, rotation switch;
+  slam/snare 2 logo pr, debris/bolts/orbital alag alag target pr;
+  movement team ke centre ke aas-paas orbit, retreat sabse paas
+  wale se, face nearest threat ko.
+- Dodge team ke hisaab se: arrow reaction cap 2/min per shooter
+  (pehle total 2/min tha), melee hit pr kabhi sidestep dodge.
+- Code only, server pr deploy nai kiya (Dhyan ka order).
+
 ## v1.1.1 — 25 Dec 2026
 - Chunk unload pr gayab hue animation bones chunk wapas load hote hi
   auto-rebuild; spawn chunk load karke hota hai; pack zip sha1 stable.

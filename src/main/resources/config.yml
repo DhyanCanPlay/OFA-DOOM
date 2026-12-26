@@ -150,11 +150,11 @@ skins:
   wanda-url: "http://textures.minecraft.net/texture/c0516edb45f33fd1941d511167c1b4c76821ddc9f579f67c5b5d0ea0a37bcccb"
   wanda-model: "slim"
 wanda:
-  # Wanda boss 500 HP (Dhyan ne 900 se kam kiya), attacks heavy.
+  # Wanda boss 800 HP (Dhyan, 26 Dec 2026), attacks heavy.
   # Wanda hamesha udti hai; ek minute me bas 2 arrow dodge/reactions.
   # Moves shuffle-bag rotation me chalte hain: saare 8 moves ek-ek
   # baar, koi repeat nai jab tak bag khali na ho.
-  max-health: 500
+  max-health: 800
   music:
     # Boss fight theme (vanilla disc, resource pack nai chahiye).
     # Ward disc = ominous/dark, 4:11, isliye loop 251 second.
