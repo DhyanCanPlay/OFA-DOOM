@@ -155,7 +155,8 @@ public final class WandaBoss {
         kill(false);
         World world = at.getWorld();
         at.getChunk().setForceLoaded(true);
-        boss = (Mannequin) world.spawnEntity(at, EntityType.MANNEQUIN);
+        Location safeAt = SafeMove.liftToClear(at);
+        boss = (Mannequin) world.spawnEntity(safeAt != null ? safeAt : at, EntityType.MANNEQUIN);
         boss.setAI(false);
         boss.setGravity(false); // Wanda hamesha udti hai, phase 1 me bhi.
         boss.setSilent(true);
@@ -488,7 +489,8 @@ public final class WandaBoss {
                     .add(away.normalize().multiply(3));
             dashTo.setY(target.getLocation().getY() + (phase2 ? 2.7 : 1.8));
             burst(boss.getLocation().add(0, 1, 0), 60, 2.2f);
-            boss.teleport(dashTo);
+            Location safeDash = SafeMove.liftToClear(dashTo);
+            boss.teleport(safeDash != null ? safeDash : boss.getLocation());
             burst(dashTo.clone().add(0, 1, 0), 60, 2.2f);
             boss.getWorld().playSound(dashTo, Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.7f);
         }
@@ -664,7 +666,8 @@ public final class WandaBoss {
                     && target.getWorld() == boss.getWorld()
                     && target.getLocation().distance(bossAt) <= 32
                     ? behindTarget(target) : bossAt;
-            boss.teleport(dest);
+            Location safeDest = SafeMove.liftToClear(dest);
+            boss.teleport(safeDest != null ? safeDest : bossAt);
             boss.setInvisible(false);
             boss.setInvulnerable(false);
             burst(dest.clone().add(0, 1, 0), 90, 2.4f);
@@ -676,14 +679,12 @@ public final class WandaBoss {
     private Location behindTarget(Player p) {
         Vector facing = p.getLocation().getDirection().setY(0).normalize();
         Location dest = p.getLocation().clone().subtract(facing.multiply(3));
-        // Safe ground check: solid wall/lava ho to player location fallback.
-        if (dest.getBlock().getType().isSolid()
-                || dest.clone().add(0, 1, 0).getBlock().getType().isSolid()
-                || dest.getBlock().getType() == Material.LAVA) {
-            return p.getLocation().clone();
-        }
-        dest.setY(p.getLocation().getY());
-        return dest;
+        dest.setY(p.getLocation().getY() + (phase2 ? 2.7 : 1.8));
+        // Pura AABB clear check; andar padta ho to upar uthao,
+        // phir bhi na ho to player ke upar fallback.
+        Location safe = SafeMove.liftToClear(dest);
+        return safe != null ? safe
+                : p.getLocation().clone().add(0, phase2 ? 2.7 : 1.8, 0);
     }
 
     private void orbital() {
@@ -942,7 +943,7 @@ public final class WandaBoss {
             if (at.distance(target.getLocation()) > 64) {
                 forget(target);
                 next.setY(at.getY() + Math.sin(now / 420.0) * 0.015);
-                boss.teleport(next);
+                boss.teleport(SafeMove.resolve(at, next));
                 return;
             }
             // Anchor = saare targets ka centre, retreat sabse paas
@@ -1014,7 +1015,7 @@ public final class WandaBoss {
             next.setYaw(at.getYaw());
             next.setPitch(at.getPitch());
         }
-        boss.teleport(next);
+        boss.teleport(SafeMove.resolve(at, next));
         if (phase2 && now % 100 < 50) burst(at.clone().add(0, 0.2, 0), 2, 1.6f);
     }
 

@@ -146,6 +146,15 @@ public final class LatveriaModule implements Listener, CommandExecutor {
     }
 
     @EventHandler public void onAnyDamage(EntityDamageEvent e) {
+        // Safety net: NPC kabhi suffocation se nai marega; movement
+        // SafeMove se clear rakha jata hai, ye dusri deewaar hai.
+        if (e.getCause() == EntityDamageEvent.DamageCause.SUFFOCATION
+                && (e.getEntity().getPersistentDataContainer().has(guardKey, PersistentDataType.STRING)
+                    || (wanda != null && wanda.isBoss(e.getEntity()))
+                    || (events != null && events.isEventDoom(e.getEntity())))) {
+            e.setCancelled(true);
+            return;
+        }
         if (wanda != null && wanda.isBoss(e.getEntity())
                 && e.getCause() == EntityDamageEvent.DamageCause.FALL) {
             e.setCancelled(true);
@@ -281,7 +290,8 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             spot.setY(kind.equals("doom")
                     ? groundYNear(spot, centre.getY())
                     : centre.getY() + flyHeight(kind));
-            LivingEntity guard = spawnGuard(spot, kind);
+            Location safeSpot = SafeMove.liftToClear(spot);
+            LivingEntity guard = spawnGuard(safeSpot != null ? safeSpot : spot, kind);
             if (guard != null) {
                 force.guards.add(guard);
                 if (kind.equals("doom")) force.doom = guard;
@@ -303,19 +313,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
      * isliye player ko lagta tha guards despawn ho gaye.
      */
     private double groundYNear(Location loc, double referenceY) {
-        World world = loc.getWorld();
-        if (world == null) return referenceY;
-        int x = loc.getBlockX(), z = loc.getBlockZ();
-        int top = (int) Math.floor(referenceY) + 3;
-        int bottom = (int) Math.floor(referenceY) - 8;
-        for (int y = top; y >= bottom; y--) {
-            if (world.getBlockAt(x, y, z).getType().isSolid()
-                    && !world.getBlockAt(x, y + 1, z).getType().isSolid()
-                    && !world.getBlockAt(x, y + 2, z).getType().isSolid()) {
-                return y + 1.0;
-            }
-        }
-        return referenceY;
+        return SafeMove.groundYNear(loc, referenceY);
     }
 
     /** Escalation: 30s andar raha to Wanda; witches despawn. */
@@ -380,7 +378,8 @@ public final class LatveriaModule implements Listener, CommandExecutor {
     /** Prime Wanda: Nether wala full boss, Latveria escalation me. */
     private void sendPrimeWanda(Force f, Location centre) {
         Location at = centre.clone().add(8, flyHeight("wanda"), 0);
-        wanda.spawn(at);
+        Location safeAt = SafeMove.liftToClear(at);
+        wanda.spawn(safeAt != null ? safeAt : centre.clone().add(0, flyHeight("wanda"), 0));
         f.primeWanda = true;
         getLogger().info("Prime Wanda boss deployed in Latveria, witches=0, HP="
                 + getConfig().getDouble("wanda.max-health", 800));
@@ -608,7 +607,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             Location retreat = doom.getLocation().clone()
                     .add(back.normalize().multiply(8));
             retreat.setY(groundYNear(retreat, target.getLocation().getY()));
-            doom.teleport(retreat);
+            doom.teleport(SafeMove.resolve(doom.getLocation(), retreat));
         }
         // Witches aage flying circle me summon
         Location centre = target.getLocation();
@@ -616,7 +615,8 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             double angle = (Math.PI * 2 * i) / 5;
             Location spot = centre.clone().add(
                     Math.cos(angle) * 7, flyHeight("witch"), Math.sin(angle) * 7);
-            LivingEntity witch = spawnGuard(spot, "witch");
+            Location safeSpot = SafeMove.liftToClear(spot);
+            LivingEntity witch = spawnGuard(safeSpot != null ? safeSpot : spot, "witch");
             if (witch != null) {
                 f.guards.add(witch);
                 f.healWitches.add(witch);
@@ -745,7 +745,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             guard.getWorld().spawnParticle(Particle.DUST,
                     current.clone().add(0, 1, 0), 45, 0.45, 0.8, 0.45,
                     new Particle.DustOptions(Color.fromRGB(30, 210, 85), 2.0f));
-            guard.teleport(desired);
+            guard.teleport(SafeMove.resolve(current, desired));
             return;
         }
         Vector delta = desired.toVector().subtract(current.toVector());
@@ -761,7 +761,7 @@ public final class LatveriaModule implements Listener, CommandExecutor {
             next.add(delta.normalize().multiply(Math.min(maxStep, length)));
         }
         faceLocation(next, anchor.clone().add(0, 1.2, 0));
-        guard.teleport(next);
+        guard.teleport(SafeMove.resolve(current, next));
     }
 
     private void faceLocation(Location from, Location to) {

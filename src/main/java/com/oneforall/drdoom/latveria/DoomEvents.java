@@ -175,23 +175,15 @@ public final class DoomEvents {
         next.setYaw((float) Math.toDegrees(Math.atan2(-dir.getX(), dir.getZ())));
         next.setPitch((float) -Math.toDegrees(Math.atan2(dir.getY(),
                 Math.max(0.1, horizontal))));
-        endDoom.teleport(next);
+        endDoom.teleport(SafeMove.resolve(at, next));
     }
 
     private double groundYNear(Location loc, double referenceY) {
-        World world = loc.getWorld();
-        if (world == null) return referenceY;
-        int x = loc.getBlockX(), z = loc.getBlockZ();
-        int top = (int) Math.floor(referenceY) + 3;
-        int bottom = (int) Math.floor(referenceY) - 8;
-        for (int y = top; y >= bottom; y--) {
-            if (world.getBlockAt(x, y, z).getType().isSolid()
-                    && !world.getBlockAt(x, y + 1, z).getType().isSolid()
-                    && !world.getBlockAt(x, y + 2, z).getType().isSolid()) {
-                return y + 1.0;
-            }
-        }
-        return referenceY;
+        return SafeMove.groundYNear(loc, referenceY);
+    }
+
+    boolean isEventDoom(org.bukkit.entity.Entity e) {
+        return endDoom != null && endDoom.equals(e);
     }
 
     public void onEndDoomDeath(EntityDeathEvent e) {
@@ -290,7 +282,8 @@ public final class DoomEvents {
 
     // ---------- helpers ----------
     private Mannequin spawnDoom(Location at, double scale) {
-        Mannequin doom = (Mannequin) at.getWorld().spawnEntity(at, EntityType.MANNEQUIN);
+        Location safeAt = SafeMove.liftToClear(at);
+        Mannequin doom = (Mannequin) at.getWorld().spawnEntity(safeAt != null ? safeAt : at, EntityType.MANNEQUIN);
         doom.setAI(false);
         doom.setSilent(true);
         doom.setCollidable(false);
