@@ -4,6 +4,16 @@ Version history of the DrDoom watcher plugin (One For All SMP, Paper 26.4.1).
 Versions v0.2.0–v0.6.0 were built and deployed live before being pushed here,
 so they land in one commit with this changelog instead of separate commits.
 
+## v1.2.2 — 26 Dec 2026
+- Wanda player-count adapt: solo 1 target, duo 2, jhund (3+) me
+  aam taur pr 2 aur rarely (25%) 3 ek sath target (slam/snare/
+  debris/bolts/orbital). Zyada bande = cooldown/recover tez
+  (3 pr 0.85x, 4+ pr 0.75x), solo halka slow (1.15x).
+- Dialogue: Wanda mare to Doom bolega "No one kills my witch."
+  (Latveria/normal death pr bhi, Nether revive scene me bhi
+  "Scarlet Witch, wake up..." se pehle).
+- Code only, server pr deploy nai kiya.
+
 ## v1.2.1 — 26 Dec 2026
 - Bed TP bug fix: player bed/respawn/home TP ho jaye to Wanda aur
   guards uske peeche bed pr teleport nai karenge (catch-up teleport

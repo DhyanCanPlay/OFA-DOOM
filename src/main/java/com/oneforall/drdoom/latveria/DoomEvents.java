@@ -241,7 +241,7 @@ public final class DoomEvents {
         doom.setInvulnerable(true);
         greenBurst(doom.getLocation().add(0, 1, 0), 160);
         Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
-            say(world, "Scarlet Witch, wake up. Your powers will be mine.");
+            say(world, "No one kills my witch. Scarlet Witch, wake up. Your powers will be mine.");
             // Bolte bolte hi green power se jagaana shuru.
             for (int i = 0; i < 8; i++) {
                 Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {

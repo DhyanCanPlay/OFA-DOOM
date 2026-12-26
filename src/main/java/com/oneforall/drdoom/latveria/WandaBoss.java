@@ -320,6 +320,30 @@ public final class WandaBoss {
         return targets.get(Math.floorMod(i, targets.size()));
     }
 
+    /** Player count adapt: kitne fighters paas hai. */
+    private int fighterCount() { return Math.max(1, targets.size()); }
+
+    /**
+     * Ek move me ek sath kitne target: solo 1, duo 2,
+     * jhund (3+) me aam taur pr 2, rarely (25%) 3.
+     */
+    private int rollSimultaneousTargets() {
+        int n = fighterCount();
+        if (n <= 1) return 1;
+        if (n == 2) return 2;
+        return random.nextDouble() < 0.25 ? 3 : 2;
+    }
+
+    /** Zyada bande = tez Wanda (cooldown/recover chhota), solo = halka slow. */
+    private double adaptFactor() {
+        return switch (fighterCount()) {
+            case 1 -> 1.15;
+            case 2 -> 1.0;
+            case 3 -> 0.85;
+            default -> 0.75;
+        };
+    }
+
     private boolean ready(Move m, long now) {
         return now >= cooldowns.getOrDefault(m, 0L);
     }
@@ -386,7 +410,7 @@ public final class WandaBoss {
             case ORBITAL -> 22000;
             case HEX -> 30000;
         };
-        return phase2 ? (long) (base * 0.7) : base;
+        return (long) (base * (phase2 ? 0.7 : 1.0) * adaptFactor());
     }
 
     private void startMove(Move move, long now) {
@@ -424,7 +448,7 @@ public final class WandaBoss {
         }
         // Global recovering gap: players ko hit window mile, but
         // fight slow nai lagegi. Phase 2 me gap aur chhota.
-        long recover = (phase2 ? 800 : 1100) + random.nextInt(400);
+        long recover = (long) (((phase2 ? 800 : 1100) + random.nextInt(400)) * adaptFactor());
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
             if (state == State.EXECUTING) {
                 state = State.RECOVERING;
@@ -480,8 +504,8 @@ public final class WandaBoss {
     }
 
     private void slam() {
-        // Do logo tak ek sath grab-slam, alag alag target.
-        int n = Math.min(2, Math.max(1, targets.size()));
+        // Adapt: aam taur pr 2, jhund me rarely 3 ek sath slam.
+        int n = rollSimultaneousTargets();
         for (int i = 0; i < n; i++) slamOne(targetAt(i));
     }
 
@@ -508,6 +532,7 @@ public final class WandaBoss {
 
     private void debris() {
         Player victim = target;
+        int debrisCap = rollSimultaneousTargets();
         List<FallingBlock> blocks = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             double angle = i * Math.PI * 2 / 3;
@@ -525,7 +550,7 @@ public final class WandaBoss {
             FallingBlock fb = blocks.get(i);
             tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
                 if (!fb.isValid()) return;
-                Player aimAt = targetAt(blocks.indexOf(fb));
+                Player aimAt = targetAt(blocks.indexOf(fb) % debrisCap);
                 Location aim = aimAt != null && aimAt.isOnline()
                         ? aimAt.getLocation().add(0, 1, 0)
                         : fb.getLocation();
@@ -546,7 +571,7 @@ public final class WandaBoss {
     }
 
     private void snare() {
-        int n = Math.min(2, Math.max(1, targets.size()));
+        int n = rollSimultaneousTargets();
         for (int i = 0; i < n; i++) snareAt(targetAt(i).getLocation().clone());
     }
 
@@ -589,10 +614,11 @@ public final class WandaBoss {
     }
 
     private void boltBarrage() {
+        int cap = rollSimultaneousTargets();
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
-                Player victim = targetAt(idx);
+                Player victim = targetAt(idx % cap);
                 if (!active() || victim == null || !victim.isOnline()) return;
                 Location from = boss.getEyeLocation();
                 Vector vel = victim.getLocation().add(0, 1.2, 0).toVector()
@@ -662,8 +688,8 @@ public final class WandaBoss {
 
     private void orbital() {
         List<Location> spots = new ArrayList<>();
-        // Har fighter ke upar ek beam (max 3), baaki random jagah.
-        int onTargets = Math.min(3, Math.max(1, targets.size()));
+        // Adapt: beam aam taur pr 2 fighters pr, jhund me rarely 3.
+        int onTargets = rollSimultaneousTargets();
         for (int i = 0; i < onTargets; i++) {
             spots.add(targetAt(i).getLocation().clone());
         }

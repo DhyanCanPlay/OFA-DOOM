@@ -164,6 +164,12 @@ public final class LatveriaModule implements Listener, CommandExecutor {
 
     @EventHandler public void onAnyDeath(EntityDeathEvent e) {
         if (wanda != null && wanda.isBoss(e.getEntity())) {
+            // Doom ka dialogue, Wanda jaha bhi mare.
+            Component doomLine = Component.text("<Dr Doom> ", NamedTextColor.DARK_GREEN, TextDecoration.BOLD)
+                    .append(Component.text("No one kills my witch.", NamedTextColor.GREEN));
+            for (Player pl : e.getEntity().getWorld().getPlayers()) {
+                if (pl.getLocation().distance(e.getEntity().getLocation()) <= 64) pl.sendMessage(doomLine);
+            }
             wanda.onDeath();
             if (events != null) events.onWandaDeath(e);
         }
