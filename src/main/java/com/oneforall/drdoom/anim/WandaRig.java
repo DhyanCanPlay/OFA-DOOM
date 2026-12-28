@@ -967,9 +967,13 @@ public final class WandaRig {
             at.setPitch(0);
             display.teleport(at);
         }
-        Vector3f translation = m.getTranslation(new Vector3f());
-        Quaternionf rotation = m.getUnnormalizedRotation(new Quaternionf());
-        Vector3f sc = m.getScale(new Vector3f());
+        // Minecraft's ItemDisplayRenderer post-multiplies rotateY(180°) onto item meshes.
+        // Cancel it per-part so our +Z (south) front faces forward toward the entity's yaw
+        // without changing any bone world-space translations or pivots.
+        Matrix4f renderM = new Matrix4f(m).rotateY((float) Math.PI);
+        Vector3f translation = renderM.getTranslation(new Vector3f());
+        Quaternionf rotation = renderM.getUnnormalizedRotation(new Quaternionf());
+        Vector3f sc = renderM.getScale(new Vector3f());
         display.setInterpolationDelay(0);
         display.setTransformation(new Transformation(translation, rotation, sc, new Quaternionf()));
     }
