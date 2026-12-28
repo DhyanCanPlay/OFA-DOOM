@@ -1,10 +1,1 @@
-{
-  "pack": {
-    "pack_format": 46,
-    "supported_formats": {
-      "min_inclusive": 34,
-      "max_inclusive": 999
-    },
-    "description": "One For All SMP - Dr Doom & Wanda animated models"
-  }
-}
+{"pack":{"min_format":65,"max_format":999,"description":"One For All SMP - Dr Doom & Wanda animated models"}}

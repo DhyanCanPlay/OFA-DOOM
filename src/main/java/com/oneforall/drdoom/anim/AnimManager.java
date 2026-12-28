@@ -41,6 +41,9 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -65,7 +68,14 @@ import org.joml.Vector3f;
  * sakta hai. Bina pack ke bone items paper jaise dikhenge, isliye
  * boss pr auto-attach sirf animations.enabled=true pr hota hai.
  */
-public final class AnimManager implements CommandExecutor, TabCompleter {
+public final class AnimManager implements CommandExecutor, TabCompleter, Listener {
+
+    private static final UUID PACK_UUID = UUID.nameUUIDFromBytes(
+            "drdoom-resourcepack".getBytes(StandardCharsets.UTF_8));
+    private static final String DEFAULT_PACK_URL =
+            "https://raw.githubusercontent.com/DhyanCanPlay/OFA-DOOM/wanda-animations/drdoom-resourcepack.zip";
+    private static final String DEFAULT_PACK_SHA1 =
+            "0bf8c9322b1c9feeb9225e0461f4014aa32e0ee9";
 
     private final DrDoomPlugin plugin;
     private final NamespacedKey boneKey;
@@ -140,11 +150,28 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         loadModel("wanda");
         removeLeftovers();
         generatePack();
+        Bukkit.getPluginManager().registerEvents(this, plugin);
         tickTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+        if (autoAttachEnabled() && plugin.getConfig().getBoolean("animations.pack-auto-send", true)) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                for (Player p : Bukkit.getOnlinePlayers()) sendPackTo(p);
+            }, 20L);
+        }
         plugin.getLogger().info("Anim system ready: models=" + models.keySet()
                 + " pack=" + (packFile == null ? "FAILED" : packFile.getName())
-                + " sha1=" + packSha1
-                + " auto-attach=" + plugin.getConfig().getBoolean("animations.enabled", false));
+                + " sha1=" + effectivePackSha1()
+                + " auto-attach=" + plugin.getConfig().getBoolean("animations.enabled", false)
+                + " auto-send=" + plugin.getConfig().getBoolean("animations.pack-auto-send", true));
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        if (!autoAttachEnabled()) return;
+        if (!plugin.getConfig().getBoolean("animations.pack-auto-send", true)) return;
+        Player p = event.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (p.isOnline()) sendPackTo(p);
+        }, 10L);
     }
 
     public void disable() {
@@ -244,9 +271,17 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         }
     }
 
+    private String effectivePackUrl() {
+        String cfg = plugin.getConfig().getString("animations.pack-url", "");
+        if (cfg != null && !cfg.isBlank()) return cfg.trim();
+        return DEFAULT_PACK_URL;
+    }
+
     private String effectivePackSha1() {
         String cfg = plugin.getConfig().getString("animations.pack-sha1", "");
         if (cfg != null && cfg.trim().length() == 40) return cfg.trim().toLowerCase(Locale.ROOT);
+        String url = effectivePackUrl();
+        if (url.equals(DEFAULT_PACK_URL)) return DEFAULT_PACK_SHA1;
         return packSha1;
     }
 
@@ -808,16 +843,16 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
     }
 
     private void sendPackTo(Player target) {
-        String url = plugin.getConfig().getString("animations.pack-url", "");
+        String url = effectivePackUrl();
         String sha = effectivePackSha1();
-        if (url == null || url.isBlank() || sha.isBlank()) return;
-        target.setResourcePack(url, HexFormat.of().parseHex(sha),
-                Component.text("One For All SMP - Doom & Wanda models"),
+        if (url == null || url.isBlank() || sha == null || sha.length() != 40) return;
+        target.addResourcePack(PACK_UUID, url, HexFormat.of().parseHex(sha),
+                "One For All SMP - Doom & Wanda models",
                 plugin.getConfig().getBoolean("animations.pack-force", false));
     }
 
     private void sendPack(CommandSender sender, String[] args) {
-        String url = plugin.getConfig().getString("animations.pack-url", "");
+        String url = effectivePackUrl();
         String sha = effectivePackSha1();
         Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1])
                 : (sender instanceof Player p ? p : null);
@@ -829,8 +864,8 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         }
         if (target == null) { sender.sendMessage("Player nai mila."); return; }
         byte[] hash = HexFormat.of().parseHex(sha);
-        target.setResourcePack(url, hash,
-                Component.text("One For All SMP - Doom & Wanda models"),
+        target.addResourcePack(PACK_UUID, url, hash,
+                "One For All SMP - Doom & Wanda models",
                 plugin.getConfig().getBoolean("animations.pack-force", false));
         sender.sendMessage("Pack bheja " + target.getName() + " ko.");
     }

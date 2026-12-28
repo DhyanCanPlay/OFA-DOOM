@@ -1,1 +1,1 @@
-{"textures":{"0":"drdoom:vfx/shield","particle":"drdoom:vfx/shield"},"elements":[{"from":[0.0,0.0,7.95],"to":[16.0,16.0,8.05],"shade":false,"faces":{"north":{"uv":[0,0,16,16],"texture":"#0"},"south":{"uv":[0,0,16,16],"texture":"#0"}}}]}
+{"textures":{"0":"drdoom:item/vfx_shield","particle":"drdoom:item/vfx_shield"},"elements":[{"from":[0.0,0.0,7.95],"to":[16.0,16.0,8.05],"shade":false,"faces":{"north":{"uv":[0,0,16,16],"texture":"#0"},"south":{"uv":[0,0,16,16],"texture":"#0"}}}]}

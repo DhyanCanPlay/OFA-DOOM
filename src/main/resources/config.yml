@@ -197,7 +197,8 @@ animations:
     doom: 1.0
     wanda: 1.0
   # Pack zip enable pr plugins/DrDoom/drdoom-resourcepack.zip me
-  # generate hota hai. GitHub raw URL (wanda-animations branch) + sha1:
+  # generate hota hai. Auto-send on join enabled by default:
+  pack-auto-send: true
   pack-url: "https://raw.githubusercontent.com/DhyanCanPlay/OFA-DOOM/wanda-animations/drdoom-resourcepack.zip"
-  pack-sha1: "847a870237f3fed6a73bad7ce400383c796409ee"
+  pack-sha1: "0bf8c9322b1c9feeb9225e0461f4014aa32e0ee9"
   pack-force: false

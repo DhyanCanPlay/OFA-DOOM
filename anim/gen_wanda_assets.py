@@ -49,7 +49,7 @@ def write_mcmeta(png_path, frametime=2, interpolate=False):
 # 1. Copy Wanda's exact current 64x64 slim skin + Fabric tiara & cloak
 # ------------------------------------------------------------------
 def stage_base_textures():
-    tex_dir = os.path.join(ASSETS, "textures", "entity")
+    tex_dir = os.path.join(ASSETS, "textures", "item")
     os.makedirs(tex_dir, exist_ok=True)
     for src_name, dst_name in [
         ("wanda_skin.png", "wanda_skin.png"),
@@ -58,6 +58,22 @@ def stage_base_textures():
     ]:
         img = Image.open(os.path.join(SRC, src_name)).convert("RGBA")
         write_png(os.path.join(tex_dir, dst_name), img)
+    # Also ensure pack.mcmeta uses MC 1.21.9+ / 26.4 min_format/max_format (no red warning)
+    write_json(os.path.join(PACK, "pack.mcmeta"), {
+        "pack": {
+            "min_format": 65,
+            "max_format": 999,
+            "description": "One For All SMP - Dr Doom & Wanda animated models",
+        }
+    })
+    # Also stitch entity/ into blocks & items atlases so untouched Doom models render cleanly too
+    for atlas in ("blocks.json", "items.json"):
+        write_json(os.path.join(PACK, "assets", "minecraft", "atlases", atlas), {
+            "sources": [
+                {"type": "directory", "source": "entity", "prefix": "entity/"},
+                {"type": "directory", "source": "item",   "prefix": "item/"},
+            ]
+        })
     return Image.open(os.path.join(SRC, "wanda_skin.png")).convert("RGBA")
 
 # ------------------------------------------------------------------
@@ -108,7 +124,7 @@ def build_limb_model(skin_img, base_box, base_uv, over_box, over_uv, dims):
     if o:
         elems.append(o)
     return {
-        "textures": {"0": "drdoom:entity/wanda_skin", "particle": "drdoom:entity/wanda_skin"},
+        "textures": {"0": "drdoom:item/wanda_skin", "particle": "drdoom:item/wanda_skin"},
         "elements": elems,
     }
 
@@ -154,11 +170,11 @@ def build_eyes_assets():
                 d.point((x, y), fill=rgba("SCARLET", 210))
             else:
                 d.point((x, y), fill=rgba("CRIMSON", 120))
-    write_png(os.path.join(ASSETS, "textures", "entity", "wanda_eyes.png"), img)
+    write_png(os.path.join(ASSETS, "textures", "item", "wanda_eyes.png"), img)
     z0, z1 = 12.04, 12.14
     face_uv = {"south": {"uv": [0, 0, 16, 16], "texture": "#0"}}
     model = {
-        "textures": {"0": "drdoom:entity/wanda_eyes", "particle": "drdoom:entity/wanda_eyes"},
+        "textures": {"0": "drdoom:item/wanda_eyes", "particle": "drdoom:item/wanda_eyes"},
         "elements": [
             # Right eye (viewer's left)
             {"from": [5.0, 9.0, z0], "to": [7.0, 11.0, z1], "shade": False, "faces": face_uv},
@@ -245,7 +261,7 @@ def build_tiara_model():
         elements.append({"from": [12.38, y0, z_back], "to": [12.78, y1, z_f], "faces": side_faces})
 
     write_json(os.path.join(ASSETS, "models", "wanda", "tiara.json"), {
-        "textures": {"0": "drdoom:entity/wanda_tiara", "particle": "drdoom:entity/wanda_tiara"},
+        "textures": {"0": "drdoom:item/wanda_tiara", "particle": "drdoom:item/wanda_tiara"},
         "elements": elements,
     })
 
@@ -271,7 +287,7 @@ def build_cloak_models():
         inner_uv = [round(24.0 / 8.0, 4), v0, round(44.0 / 8.0, 4), v1]
         edge_uv  = [round(0.0 / 8.0, 4), v0, round(2.0 / 8.0, 4), v1]
         model = {
-            "textures": {"0": "drdoom:entity/wanda_cloak", "particle": "drdoom:entity/wanda_cloak"},
+            "textures": {"0": "drdoom:item/wanda_cloak", "particle": "drdoom:item/wanda_cloak"},
             "elements": [{
                 "from": [round(8.0 - half_w, 4), round(8.0 - seg_h, 4), 7.68],
                 "to":   [round(8.0 + half_w, 4), 8.0,                   8.32],
@@ -333,7 +349,7 @@ def make_arm_coil_texture():
                         cur = img.getpixel((x, yoff + y))
                         if col[3] > cur[3]:
                             d.point((x, yoff + y), fill=col)
-    p = os.path.join(ASSETS, "textures", "vfx", "arm_coil.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_arm_coil.png")
     write_png(p, img)
     write_mcmeta(p, frametime=2)
 
@@ -364,7 +380,7 @@ def make_palm_orb_texture():
                     d.point((x, yoff + y), fill=rgba("SCARLET", 150))
                 elif eff < 0.88:
                     d.point((x, yoff + y), fill=rgba("CRIMSON", 80))
-    p = os.path.join(ASSETS, "textures", "vfx", "palm_orb.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_palm_orb.png")
     write_png(p, img)
     write_mcmeta(p, frametime=2)
 
@@ -397,7 +413,7 @@ def make_shock_ring_texture():
                     d.point((x, yoff + y), fill=rgba("PINK", 165))
                 elif inner_dr < 0.08:
                     d.point((x, yoff + y), fill=rgba("SCARLET", 90))
-    p = os.path.join(ASSETS, "textures", "vfx", "shock_ring.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_shock_ring.png")
     write_png(p, img)
     write_mcmeta(p, frametime=2)
 
@@ -452,7 +468,7 @@ def make_hex_sigil_texture():
             x2 = cx + math.cos(a) * 24.0
             y2 = cy + math.sin(a) * 24.0
             d.line([(x1, y1), (x2, y2)], fill=rgba("SCARLET", 180), width=1)
-    p = os.path.join(ASSETS, "textures", "vfx", "hex_sigil.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_hex_sigil.png")
     write_png(p, img)
     write_mcmeta(p, frametime=3)
 
@@ -485,7 +501,7 @@ def make_shield_texture():
                     d.point((x, yoff + y), fill=rgba("BRIGHT_SCARLET" if ripple > 0.6 else "SCARLET", int(140 + 70 * ripple)))
                 else:
                     d.point((x, yoff + y), fill=rgba("GLASS", int(55 + 45 * ripple)))
-    p = os.path.join(ASSETS, "textures", "vfx", "shield.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_shield.png")
     write_png(p, img)
     write_mcmeta(p, frametime=2)
 
@@ -517,7 +533,7 @@ def make_beam_texture():
                     d.point((x, yoff + y), fill=rgba("SCARLET", 150))
                 elif dc < 11.0:
                     d.point((x, yoff + y), fill=rgba("CRIMSON", 70))
-    p = os.path.join(ASSETS, "textures", "vfx", "beam.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_beam.png")
     write_png(p, img)
     write_mcmeta(p, frametime=1)
 
@@ -545,7 +561,7 @@ def make_mist_texture():
                     d.point((x, yoff + y), fill=rgba("CRIMSON", 105))
                 elif eff < 0.94:
                     d.point((x, yoff + y), fill=rgba("WINE", 55))
-    p = os.path.join(ASSETS, "textures", "vfx", "mist.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_mist.png")
     write_png(p, img)
     write_mcmeta(p, frametime=2)
 
@@ -571,7 +587,7 @@ def make_hex_wall_texture():
                     d.point((x, yoff + y), fill=rgba("SCARLET", 110))
                 else:
                     d.point((x, yoff + y), fill=rgba("GLASS", 45))
-    p = os.path.join(ASSETS, "textures", "vfx", "hex_wall.png")
+    p = os.path.join(ASSETS, "textures", "item", "vfx_hex_wall.png")
     write_png(p, img)
     write_mcmeta(p, frametime=3)
 
@@ -594,7 +610,7 @@ def build_vfx_models():
             for f in ("north", "south", "east", "west")
         }
         write_json(os.path.join(wanda_dir, f"{side}.json"), {
-            "textures": {"0": "drdoom:vfx/arm_coil", "particle": "drdoom:vfx/arm_coil"},
+            "textures": {"0": "drdoom:item/vfx_arm_coil", "particle": "drdoom:item/vfx_arm_coil"},
             "elements": [
                 # Outer forearm energy sleeve
                 {"from": [x0, -2.5, 5.2], "to": [x1, 7.5, 10.8], "shade": False, "faces": coil_faces},
@@ -620,20 +636,20 @@ def build_vfx_models():
             ],
         }
 
-    write_json(os.path.join(wanda_dir, "palm_fx.json"), crossed_sprite("drdoom:vfx/palm_orb", 4.2))
+    write_json(os.path.join(wanda_dir, "palm_fx.json"), crossed_sprite("drdoom:item/vfx_palm_orb", 4.2))
 
     # Standalone world VFX models (under drdoom:wanda_vfx item)
     vfx_dir = os.path.join(ASSETS, "models", "wanda_vfx")
     os.makedirs(vfx_dir, exist_ok=True)
 
     # 1. Chaos Bolt (3D glowing core + crossed starburst fins)
-    write_json(os.path.join(vfx_dir, "bolt.json"), crossed_sprite("drdoom:vfx/palm_orb", 6.0))
+    write_json(os.path.join(vfx_dir, "bolt.json"), crossed_sprite("drdoom:item/vfx_palm_orb", 6.0))
 
     # 2. Release Burst / Impact Starburst
-    write_json(os.path.join(vfx_dir, "burst.json"), crossed_sprite("drdoom:vfx/palm_orb", 8.0))
+    write_json(os.path.join(vfx_dir, "burst.json"), crossed_sprite("drdoom:item/vfx_palm_orb", 8.0))
 
     # 3. Orb Knot (Shockwave gather orb)
-    write_json(os.path.join(vfx_dir, "orb_knot.json"), crossed_sprite("drdoom:vfx/palm_orb", 7.0))
+    write_json(os.path.join(vfx_dir, "orb_knot.json"), crossed_sprite("drdoom:item/vfx_palm_orb", 7.0))
 
     # 4. Flat horizontal Shockwave Ring (1x1 block unit size, scaled on ItemDisplay!)
     def flat_disc(tex, half=8.0):
@@ -646,12 +662,12 @@ def build_vfx_models():
             ],
         }
 
-    write_json(os.path.join(vfx_dir, "shock_ring.json"), flat_disc("drdoom:vfx/shock_ring", 8.0))
-    write_json(os.path.join(vfx_dir, "hex_sigil.json"),  flat_disc("drdoom:vfx/hex_sigil", 8.0))
+    write_json(os.path.join(vfx_dir, "shock_ring.json"), flat_disc("drdoom:item/vfx_shock_ring", 8.0))
+    write_json(os.path.join(vfx_dir, "hex_sigil.json"),  flat_disc("drdoom:item/vfx_hex_sigil", 8.0))
 
     # 5. Vertical Chaos Shield disc (faces +Z/-Z, 1x1 block unit size, scaled on ItemDisplay!)
     write_json(os.path.join(vfx_dir, "shield.json"), {
-        "textures": {"0": "drdoom:vfx/shield", "particle": "drdoom:vfx/shield"},
+        "textures": {"0": "drdoom:item/vfx_shield", "particle": "drdoom:item/vfx_shield"},
         "elements": [
             {"from": [0.0, 0.0, 7.95], "to": [16.0, 16.0, 8.05], "shade": False,
              "faces": {"north": quad_all, "south": quad_all}},
@@ -661,7 +677,7 @@ def build_vfx_models():
     # 6. Beam / Telekinesis Tendril segment (extends along +Y from 0..1 block = item y=8..24,
     #    crossed planes so visible from every angle, scaled in Y for exact length!)
     write_json(os.path.join(vfx_dir, "beam_seg.json"), {
-        "textures": {"0": "drdoom:vfx/beam", "particle": "drdoom:vfx/beam"},
+        "textures": {"0": "drdoom:item/vfx_beam", "particle": "drdoom:item/vfx_beam"},
         "elements": [
             {"from": [2.0, 8.0, 7.98], "to": [14.0, 24.0, 8.02], "shade": False,
              "faces": {"north": quad_all, "south": quad_all}},
@@ -671,11 +687,11 @@ def build_vfx_models():
     })
 
     # 7. Red Mist Puff (MistFx)
-    write_json(os.path.join(vfx_dir, "mist_puff.json"), crossed_sprite("drdoom:vfx/mist", 7.5))
+    write_json(os.path.join(vfx_dir, "mist_puff.json"), crossed_sprite("drdoom:item/vfx_mist", 7.5))
 
     # 8. Hex Dome Wall panel (1x1 unit vertical panel, scaled on ItemDisplay)
     write_json(os.path.join(vfx_dir, "hex_wall.json"), {
-        "textures": {"0": "drdoom:vfx/hex_wall", "particle": "drdoom:vfx/hex_wall"},
+        "textures": {"0": "drdoom:item/vfx_hex_wall", "particle": "drdoom:item/vfx_hex_wall"},
         "elements": [
             {"from": [0.0, 0.0, 7.96], "to": [16.0, 16.0, 8.04], "shade": False,
              "faces": {"north": quad_all, "south": quad_all}},

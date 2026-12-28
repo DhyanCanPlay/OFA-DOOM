@@ -1,1 +1,1 @@
-{"textures":{"0":"drdoom:vfx/shock_ring","particle":"drdoom:vfx/shock_ring"},"elements":[{"from":[0.0,7.98,0.0],"to":[16.0,8.02,16.0],"shade":false,"faces":{"up":{"uv":[0,0,16,16],"texture":"#0"},"down":{"uv":[0,0,16,16],"texture":"#0"}}}]}
+{"textures":{"0":"drdoom:item/vfx_shock_ring","particle":"drdoom:item/vfx_shock_ring"},"elements":[{"from":[0.0,7.98,0.0],"to":[16.0,8.02,16.0],"shade":false,"faces":{"up":{"uv":[0,0,16,16],"texture":"#0"},"down":{"uv":[0,0,16,16],"texture":"#0"}}}]}
