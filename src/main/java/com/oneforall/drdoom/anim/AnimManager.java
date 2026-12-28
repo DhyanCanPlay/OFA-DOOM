@@ -69,14 +69,24 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
 
     private final DrDoomPlugin plugin;
     private final NamespacedKey boneKey;
+    private final WandaVfx wandaVfx;
     private final Map<String, ModelDef> models = new LinkedHashMap<>();
     private final List<Instance> instances = new ArrayList<>();
     private final Map<UUID, Instance> byHost = new HashMap<>();
+    private final List<WandaRig> wandaRigs = new ArrayList<>();
+    private final Map<UUID, WandaRig> wandaByHost = new HashMap<>();
+    private final List<DyingWanda> dyingWandas = new ArrayList<>();
     private BukkitTask tickTask;
     private BukkitTask demoTask;
     private int demoStep;
     private File packFile;
     private String packSha1 = "";
+
+    private static final class DyingWanda {
+        final WandaRig rig;
+        int ticksLeft;
+        DyingWanda(WandaRig rig, int ticksLeft) { this.rig = rig; this.ticksLeft = ticksLeft; }
+    }
 
     private record BoneDef(String name, String parent, float[] pivot) {}
     private record Key(double time, float[] rot, float[] pos) {}
@@ -115,6 +125,13 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
     public AnimManager(DrDoomPlugin plugin) {
         this.plugin = plugin;
         this.boneKey = new NamespacedKey(plugin, "anim_bone");
+        this.wandaVfx = new WandaVfx(this.boneKey);
+    }
+
+    public WandaVfx wandaVfx() { return wandaVfx; }
+
+    public WandaRig wandaRig(Entity host) {
+        return host == null ? null : wandaByHost.get(host.getUniqueId());
     }
 
     // ------------------------------------------------------------ lifecycle
@@ -136,6 +153,12 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         for (Instance in : new ArrayList<>(instances)) remove(in, false);
         instances.clear();
         byHost.clear();
+        for (WandaRig rig : new ArrayList<>(wandaRigs)) removeWanda(rig, false);
+        wandaRigs.clear();
+        wandaByHost.clear();
+        for (DyingWanda dw : dyingWandas) dw.rig.remove();
+        dyingWandas.clear();
+        wandaVfx.clearAll();
     }
 
     private void loadModel(String kind) {
@@ -195,10 +218,14 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
             int count = 0;
             try (JarFile jf = new JarFile(jar);
                  ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(packFile))) {
+                List<JarEntry> sorted = new ArrayList<>();
                 var entries = jf.entries();
                 while (entries.hasMoreElements()) {
                     JarEntry e = entries.nextElement();
-                    if (!e.getName().startsWith("resourcepack/") || e.isDirectory()) continue;
+                    if (e.getName().startsWith("resourcepack/") && !e.isDirectory()) sorted.add(e);
+                }
+                sorted.sort(Comparator.comparing(JarEntry::getName));
+                for (JarEntry e : sorted) {
                     ZipEntry entry = new ZipEntry(e.getName().substring("resourcepack/".length()));
                     entry.setTime(1766707200000L); // fixed: sha1 har restart pr same
                     zip.putNextEntry(entry);
@@ -217,6 +244,12 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         }
     }
 
+    private String effectivePackSha1() {
+        String cfg = plugin.getConfig().getString("animations.pack-sha1", "");
+        if (cfg != null && cfg.trim().length() == 40) return cfg.trim().toLowerCase(Locale.ROOT);
+        return packSha1;
+    }
+
     private void removeLeftovers() {
         for (World w : Bukkit.getWorlds()) {
             for (Entity e : w.getEntities()) {
@@ -232,6 +265,14 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
 
     /** Demo/standalone model spawn karo. */
     public Instance spawn(String kind, Location at, float yaw) {
+        if ("wanda".equalsIgnoreCase(kind)) {
+            WandaRig rig = spawnWanda(at, yaw);
+            if (rig == null) return null;
+            Instance stub = new Instance("wanda");
+            stub.base = at.clone();
+            stub.yaw = yaw;
+            return stub;
+        }
         ModelDef def = models.get(kind);
         if (def == null || at.getWorld() == null) return null;
         at.getChunk().load();
@@ -243,6 +284,16 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         instances.add(in);
         play(in, "spawn");
         return in;
+    }
+
+    /** Spawn standalone Wanda procedural Fabric rig (slim skin + 3D tiara + spring cloak + arm magic). */
+    public WandaRig spawnWanda(Location at, float yaw) {
+        if (at == null || at.getWorld() == null) return null;
+        float sc = (float) plugin.getConfig().getDouble("animations.scale.wanda", 1.0);
+        boolean glow = plugin.getConfig().getBoolean("animations.glow", false);
+        WandaRig rig = new WandaRig(boneKey, at, yaw, sc, glow);
+        wandaRigs.add(rig);
+        return rig;
     }
 
     /** Boss entity pr animated model chipkao (config enabled ho tabhi). */
@@ -265,6 +316,19 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
 
     private Instance attachInternal(Entity host, String kind) {
         detach(host);
+        if ("wanda".equalsIgnoreCase(kind)) {
+            WandaRig rig = spawnWanda(host.getLocation(), host.getLocation().getYaw());
+            if (rig == null) return null;
+            rig.setHost(host);
+            wandaByHost.put(host.getUniqueId(), rig);
+            if (plugin.getConfig().getBoolean("animations.hide-host", true)) {
+                host.setInvisible(true);
+            }
+            Instance stub = new Instance("wanda");
+            stub.host = host;
+            stub.base = host.getLocation();
+            return stub;
+        }
         Instance in = spawn(kind, host.getLocation(), host.getLocation().getYaw());
         if (in == null) return null;
         in.host = host;
@@ -278,6 +342,12 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
 
     public void detach(Entity host) {
         if (host == null) return;
+        WandaRig wr = wandaByHost.remove(host.getUniqueId());
+        if (wr != null) {
+            removeWanda(wr, true);
+            if (host.isValid()) host.setInvisible(false);
+            if (host instanceof Player p) p.setVisibleByDefault(true);
+        }
         Instance in = byHost.remove(host.getUniqueId());
         if (in != null) {
             remove(in, true);
@@ -286,13 +356,31 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         }
     }
 
+    /** Hand Wanda's rig over to a 32-tick dramatic death collapse + mist dissolve after boss death. */
+    public void playWandaDeath(Entity host) {
+        if (host == null) return;
+        WandaRig rig = wandaByHost.remove(host.getUniqueId());
+        if (rig == null) return;
+        wandaRigs.remove(rig);
+        rig.setHost(null);
+        rig.setHidden(false);
+        rig.triggerDeath(32);
+        wandaVfx.spawnMistBurst(rig.base().clone().add(0, 0.4, 0), 8, 2.0f);
+        wandaVfx.spawnShockwave(rig.base().clone().add(0, 0.2, 0), 6.0f, 18);
+        dyingWandas.add(new DyingWanda(rig, 32));
+    }
+
     public boolean hasDisguise(Player player) {
-        return player != null && byHost.containsKey(player.getUniqueId());
+        return player != null
+                && (byHost.containsKey(player.getUniqueId()) || wandaByHost.containsKey(player.getUniqueId()));
     }
 
     /** Host pr animation chalao (cast/slash/slam/chaos/grab/hex/rift...). */
     public boolean playOnHost(Entity host, String clip) {
-        Instance in = host == null ? null : byHost.get(host.getUniqueId());
+        if (host == null) return false;
+        WandaRig wr = wandaByHost.get(host.getUniqueId());
+        if (wr != null) return wr.playClip(clip);
+        Instance in = byHost.get(host.getUniqueId());
         return in != null && play(in, clip);
     }
 
@@ -317,6 +405,21 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         for (Instance in : new ArrayList<>(instances)) {
             if (in.demo) remove(in, true);
         }
+        for (WandaRig rig : new ArrayList<>(wandaRigs)) {
+            if (rig.demo()) removeWanda(rig, true);
+        }
+    }
+
+    private void removeWanda(WandaRig rig, boolean fromList) {
+        rig.remove();
+        if (rig.host() != null) {
+            wandaByHost.remove(rig.host().getUniqueId());
+            if (rig.host() instanceof Player p) {
+                p.setVisibleByDefault(true);
+                if (p.isValid()) p.setInvisible(false);
+            }
+        }
+        if (fromList) wandaRigs.remove(rig);
     }
 
     private void remove(Instance in, boolean fromList) {
@@ -426,6 +529,31 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
             }
             applyPose(in, def, pose);
         }
+
+        // Tick procedural Fabric-exact Wanda rigs
+        for (WandaRig rig : new ArrayList<>(wandaRigs)) {
+            if (rig.host() != null && !rig.host().isValid()) {
+                detach(rig.host());
+                continue;
+            }
+            rig.tick();
+            wandaVfx.tickAmbient(rig);
+        }
+
+        // Tick dying Wanda collapse/dissolve rigs
+        for (var it = dyingWandas.iterator(); it.hasNext(); ) {
+            DyingWanda dw = it.next();
+            dw.rig.tick();
+            dw.ticksLeft--;
+            if (dw.ticksLeft <= 0) {
+                wandaVfx.spawnMistBurst(dw.rig.base(), 5, 1.4f);
+                dw.rig.remove();
+                it.remove();
+            }
+        }
+
+        // Tick all world Wanda VFX (bolts, tendrils, shockwaves, shields, sigils, beams, mist, hex dome)
+        wandaVfx.tick();
     }
 
     /** Pose: bone -> [rx,ry,rz,tx,ty,tz]. */
@@ -505,26 +633,51 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         double rad = Math.toRadians(yaw);
         double sideX = Math.cos(rad), sideZ = Math.sin(rad);
         Instance doom = spawn("doom", centre.clone().add(sideX * 1.6, 0, sideZ * 1.6), yaw);
-        Instance wanda = spawn("wanda", centre.clone().add(-sideX * 1.6, 0, -sideZ * 1.6), yaw);
+        WandaRig wanda = spawnWanda(centre.clone().add(-sideX * 1.6, 0.8, -sideZ * 1.6), yaw);
         if (doom != null) doom.demo = true;
-        if (wanda != null) wanda.demo = true;
+        if (wanda != null) {
+            wanda.setDemo(true);
+            wanda.setPhase2(true);
+        }
         String[][] steps = {
-                {"idle", "idle"}, {"cast", "chaos"}, {"slash", "cast"},
-                {"slam", "hex"}, {"revive", "grab"}, {"walk", "walk"},
-                {"cast", "rift"}, {"idle", "idle"},
+                {"idle", "levitate"}, {"cast", "strike"}, {"slash", "gather"},
+                {"slam", "burst"}, {"revive", "hold"}, {"walk", "shield"},
+                {"cast", "tear"}, {"idle", "found"}, {"cast", "beam"}, {"idle", "meditate"},
         };
         demoStep = 0;
         demoTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             String[] step = steps[demoStep % steps.length];
             demoStep++;
             if (doom != null && doom.boneCount() > 0) play(doom, step[0]);
-            if (wanda != null && wanda.boneCount() > 0) play(wanda, step[1]);
-        }, 40L, 64L);
+            if (wanda != null && wanda.validPartCount() > 0) {
+                wanda.playClip(step[1]);
+                demoWandaFx(wanda, step[1]);
+            }
+        }, 40L, 54L);
+    }
+
+    private void demoWandaFx(WandaRig wanda, String clip) {
+        switch (clip) {
+            case "strike" -> wandaVfx.spawnPalmRelease(wanda.rightPalmWorld());
+            case "gather" -> wandaVfx.spawnGatherKnot(wanda, 20);
+            case "burst" -> wandaVfx.spawnShockwave(wanda.base(), 4.2f, 14);
+            case "shield" -> wandaVfx.spawnShield(wanda, wanda.forward(), 26);
+            case "tear" -> wandaVfx.spawnMistBurst(wanda.base(), 5, 1.4f);
+            case "found" -> wandaVfx.spawnHexSigil(wanda.base().clone().add(0, -0.7, 0), 3.2f, 44, true);
+            case "beam" -> wandaVfx.spawnMagicBeam(
+                    wanda::rightPalmWorld,
+                    () -> wanda.rightPalmWorld().add(wanda.forward().x * 6, 0, wanda.forward().z * 6),
+                    0.55f, 24);
+            default -> {}
+        }
     }
 
     public List<String> statusLines() {
         List<String> lines = new ArrayList<>();
-        lines.add("Anim: models=" + models.keySet() + " instances=" + instances.size()
+        lines.add("Anim: models=" + models.keySet()
+                + " doomInstances=" + instances.size()
+                + " wandaRigs=" + wandaRigs.size()
+                + " activeVfx=" + wandaVfx.activeCount()
                 + " auto-attach=" + autoAttachEnabled()
                 + " pack=" + (packFile == null ? "none" : packFile.length() + "B")
                 + " sha1=" + packSha1);
@@ -535,6 +688,13 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
                     + " at=" + in.base.getBlockX() + "," + in.base.getBlockY() + "," + in.base.getBlockZ()
                     + " headOffset=" + String.format(Locale.ROOT, "%.2f,%.2f,%.2f",
                             in.lastHeadOffset.x, in.lastHeadOffset.y, in.lastHeadOffset.z));
+        }
+        for (WandaRig rig : wandaRigs) {
+            lines.add(" - wanda(fabric-rig) clip=" + rig.clip()
+                    + " parts=" + rig.validPartCount() + "/" + rig.totalPartCount()
+                    + " phase2=" + rig.isPhase2()
+                    + " host=" + (rig.host() == null ? "demo" : rig.host().getType())
+                    + " at=" + rig.base().getBlockX() + "," + rig.base().getBlockY() + "," + rig.base().getBlockZ());
         }
         return lines;
     }
@@ -559,8 +719,13 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
             }
             case "anim" -> {
                 if (!(sender instanceof Player p)) { sender.sendMessage("Ye player command hai."); return true; }
-                if (args.length < 2) { sender.sendMessage("Usage: /doomanim anim <idle|walk|cast|slash|slam|chaos|grab|hex|rift>"); return true; }
-                sender.sendMessage(playOnHost(p, args[1])
+                if (args.length < 2) { sender.sendMessage("Usage: /doomanim anim <levitate|strike|gather|burst|hold|raise|beam|control|tear|shield|found|meditate|death>"); return true; }
+                boolean ok = playOnHost(p, args[1]);
+                if (ok) {
+                    WandaRig wr = wandaByHost.get(p.getUniqueId());
+                    if (wr != null) demoWandaFx(wr, args[1].toLowerCase(Locale.ROOT));
+                }
+                sender.sendMessage(ok
                         ? "Animation: " + args[1]
                         : "Pehle /doomanim me doom ya wanda karo, fir anim chalega.");
             }
@@ -582,7 +747,15 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
                 if (at == null) return true;
                 float yaw = args.length > 6 ? parseFloat(args[6], 0)
                         : (sender instanceof Player p ? p.getLocation().getYaw() : 0);
-                Instance in = spawn(args[1].toLowerCase(Locale.ROOT), at, yaw);
+                String kind = args[1].toLowerCase(Locale.ROOT);
+                if ("wanda".equals(kind)) {
+                    WandaRig rig = spawnWanda(at, yaw);
+                    if (rig == null) { sender.sendMessage("Wanda spawn fail."); return true; }
+                    rig.setDemo(true);
+                    sender.sendMessage("Spawned Fabric-rig Wanda parts=" + rig.validPartCount());
+                    return true;
+                }
+                Instance in = spawn(kind, at, yaw);
                 if (in == null) { sender.sendMessage("Model nai mila: " + args[1]); return true; }
                 in.demo = true;
                 sender.sendMessage("Spawned animated " + in.kind + " bones=" + in.boneCount());
@@ -593,6 +766,14 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
                 for (Instance in : instances) {
                     if (args[1].equalsIgnoreCase("all") || in.kind.equalsIgnoreCase(args[1])) {
                         if (play(in, args[2])) n++;
+                    }
+                }
+                if (args[1].equalsIgnoreCase("all") || args[1].equalsIgnoreCase("wanda")) {
+                    for (WandaRig rig : wandaRigs) {
+                        if (rig.playClip(args[2])) {
+                            demoWandaFx(rig, args[2].toLowerCase(Locale.ROOT));
+                            n++;
+                        }
                     }
                 }
                 sender.sendMessage("Playing " + args[2] + " on " + n + " model(s).");
@@ -619,31 +800,35 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         sendPackTo(target);
         Instance in = attachPlayer(target, kind);
         if (in == null) { sender.sendMessage("Model nai mila: " + kind); return; }
-        sender.sendMessage(target.getName() + " ab " + kind + " hai, bones=" + in.boneCount()
-                + ". Animation: /doomanim anim cast|slash|slam (doom), chaos|grab|hex|rift (wanda). Off: /doomanim me off");
+        WandaRig wr = wandaByHost.get(target.getUniqueId());
+        int count = wr != null ? wr.validPartCount() : in.boneCount();
+        sender.sendMessage(target.getName() + " ab " + kind + " hai, parts=" + count
+                + ". Animation: /doomanim anim cast|slash|slam (doom), strike|gather|burst|hold|raise|beam|control|tear|shield|found|meditate (wanda). Off: /doomanim me off");
         if (!sender.equals(target)) target.sendMessage("Tu ab " + kind + " hai. Off: /doomanim me off");
     }
 
     private void sendPackTo(Player target) {
         String url = plugin.getConfig().getString("animations.pack-url", "");
-        if (url == null || url.isBlank() || packSha1.isBlank()) return;
-        target.setResourcePack(url, HexFormat.of().parseHex(packSha1),
+        String sha = effectivePackSha1();
+        if (url == null || url.isBlank() || sha.isBlank()) return;
+        target.setResourcePack(url, HexFormat.of().parseHex(sha),
                 Component.text("One For All SMP - Doom & Wanda models"),
                 plugin.getConfig().getBoolean("animations.pack-force", false));
     }
 
     private void sendPack(CommandSender sender, String[] args) {
         String url = plugin.getConfig().getString("animations.pack-url", "");
+        String sha = effectivePackSha1();
         Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1])
                 : (sender instanceof Player p ? p : null);
         if (url == null || url.isBlank()) {
             sender.sendMessage(Component.text("Pack ready hai: plugins/DrDoom/drdoom-resourcepack.zip"
-                    + " sha1=" + packSha1 + " — config me animations.pack-url set karo"
+                    + " sha1=" + sha + " — config me animations.pack-url set karo"
                     + " (hosted URL) fir /doomanim pack se bheja jayega.", NamedTextColor.YELLOW));
             return;
         }
         if (target == null) { sender.sendMessage("Player nai mila."); return; }
-        byte[] hash = HexFormat.of().parseHex(packSha1);
+        byte[] hash = HexFormat.of().parseHex(sha);
         target.setResourcePack(url, hash,
                 Component.text("One For All SMP - Doom & Wanda models"),
                 plugin.getConfig().getBoolean("animations.pack-force", false));
@@ -678,12 +863,18 @@ public final class AnimManager implements CommandExecutor, TabCompleter {
         if (args.length == 1) return List.of("me", "anim", "demo", "spawn", "play", "clear", "status", "pack");
         if (args.length == 2 && args[0].equals("me")) return List.of("doom", "wanda", "off");
         if (args.length == 2 && args[0].equals("anim")) {
-            return List.of("idle", "walk", "cast", "slash", "slam", "chaos", "grab", "hex", "rift", "revive");
+            return List.of("idle", "levitate", "strike", "gather", "burst", "hold", "raise",
+                    "beam", "control", "tear", "shield", "found", "meditate", "death",
+                    "walk", "cast", "slash", "slam", "chaos", "grab", "hex", "rift", "revive");
         }
         if (args.length == 2 && (args[0].equals("spawn") || args[0].equals("play"))) {
             return List.of("doom", "wanda", "all");
         }
         if (args.length == 3 && args[0].equals("play")) {
+            if (args[1].equalsIgnoreCase("wanda")) {
+                return List.of("levitate", "strike", "gather", "burst", "hold", "raise",
+                        "beam", "control", "tear", "shield", "found", "meditate", "spawn", "death");
+            }
             ModelDef def = models.get(args[1].toLowerCase(Locale.ROOT));
             return def == null ? List.of("idle", "cast") : new ArrayList<>(def.clips().keySet());
         }

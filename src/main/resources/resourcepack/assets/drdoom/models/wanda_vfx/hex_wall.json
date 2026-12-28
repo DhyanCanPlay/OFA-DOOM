@@ -1,0 +1,1 @@
+{"textures":{"0":"drdoom:vfx/hex_wall","particle":"drdoom:vfx/hex_wall"},"elements":[{"from":[0.0,0.0,7.96],"to":[16.0,16.0,8.04],"shade":false,"faces":{"north":{"uv":[0,0,16,16],"texture":"#0"},"south":{"uv":[0,0,16,16],"texture":"#0"}}}]}

@@ -33,6 +33,7 @@ import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
@@ -41,7 +42,11 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
+import org.joml.Vector3f;
 import com.oneforall.drdoom.DeathAttribution;
+import com.oneforall.drdoom.anim.ScarletPalette;
+import com.oneforall.drdoom.anim.WandaRig;
+import com.oneforall.drdoom.anim.WandaVfx;
 
 /**
  * Wanda (Scarlet Witch) AI boss. FSM brain, distance moveset,
@@ -91,9 +96,13 @@ public final class WandaBoss {
     private final List<Bolt> bolts = new ArrayList<>();
 
     private static final class Bolt {
-        Location pos; Vector vel; double dmg;
-        Bolt(Location p, Vector v, double d) { pos = p; vel = v; dmg = d; }
+        Location pos; Vector vel; double dmg; ItemDisplay visual; int age;
+        Bolt(Location p, Vector v, double d, ItemDisplay vis) { pos = p; vel = v; dmg = d; visual = vis; }
+        void removeVisual() { if (visual != null && visual.isValid()) visual.remove(); }
     }
+
+    private WandaRig rig() { return plugin.host().anim().wandaRig(boss); }
+    private WandaVfx vfx() { return plugin.host().anim().wandaVfx(); }
 
     public WandaBoss(LatveriaModule plugin) {
         this.plugin = plugin;
@@ -147,7 +156,8 @@ public final class WandaBoss {
             dodgeVector = away.normalize().multiply(0.6)
                     .add(side.multiply(0.8)).normalize();
             dodgeUntil = now + 300L;
-            burst(boss.getLocation().add(0, 1, 0), 35, 2f);
+            vfx().spawnMistBurst(boss.getLocation(), 4, 1.1f);
+            burst(boss.getLocation().add(0, 1, 0), 25, 1.8f);
         }
     }
 
@@ -195,6 +205,8 @@ public final class WandaBoss {
         world.playSound(at, Sound.ENTITY_WITHER_SPAWN, 0.7f, 0.8f);
         sayNearby("I'll meet you in hell.");
         plugin.host().anim().attach(boss, "wanda");
+        vfx().spawnShockwave(boss.getLocation(), 4.5f, 16);
+        vfx().spawnMistBurst(boss.getLocation(), 6, 1.6f);
         plugin.getLogger().info("Wanda boss spawned HP=" + hp + " at "
                 + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ());
     }
@@ -215,6 +227,7 @@ public final class WandaBoss {
         tasks.clear();
         props.forEach(e -> { if (e.isValid()) e.remove(); });
         props.clear();
+        bolts.forEach(Bolt::removeVisual);
         bolts.clear();
         if (bar != null) {
             for (UUID id : barViewers) {
@@ -237,7 +250,10 @@ public final class WandaBoss {
         if (dead) return;
         dead = true;
         sayNearby("I'll meet you in hell.");
-        if (boss != null) burst(boss.getLocation().add(0, 1, 0), 200, 3f);
+        if (boss != null) {
+            plugin.host().anim().playWandaDeath(boss);
+            burst(boss.getLocation().add(0, 1, 0), 140, 2.6f);
+        }
         cleanup();
     }
 
@@ -417,18 +433,36 @@ public final class WandaBoss {
     private void startMove(Move move, long now) {
         pendingMove = move;
         state = State.TELEGRAPHING;
-        stateUntil = now + telegraphMs(move);
+        long teleMs = telegraphMs(move);
+        stateUntil = now + teleMs;
         cooldowns.put(move, now + cooldownMs(move));
         if (move == Move.HEX) nextHex = now + 30000;
         boss.getWorld().playSound(boss.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8f, 0.6f);
-        // Move ke hisaab se animated model ka clip (pack wala system).
-        plugin.host().anim().playOnHost(boss, switch (move) {
-            case SLAM -> "grab";
-            case DEBRIS, SNARE -> "chaos";
-            case RIFT -> "rift";
-            case ORBITAL, HEX -> "hex";
-            case REPULSE, WAVE, BOLTS -> "cast";
-        });
+        // Exact Fabric Scarlet Witch CastPoses + telegraph VFX
+        WandaRig r = rig();
+        int teleTicks = Math.max(8, (int) (teleMs / 50L));
+        if (r != null) {
+            switch (move) {
+                case REPULSE, WAVE -> {
+                    r.triggerGather(teleTicks);
+                    vfx().spawnGatherKnot(r, teleTicks);
+                }
+                case SLAM -> r.triggerRaise(teleTicks + 6);
+                case DEBRIS -> r.triggerRaise(teleTicks + 18);
+                case SNARE -> r.triggerControl(teleTicks + 14);
+                case BOLTS -> r.triggerGather(teleTicks);
+                case RIFT -> {
+                    r.triggerTear(teleTicks + 4);
+                    vfx().spawnMistBurst(boss.getLocation(), 4, 1.2f);
+                }
+                case ORBITAL -> r.triggerRaise(teleTicks + 6);
+                case HEX -> {
+                    r.triggerFound(teleTicks + 28);
+                    vfx().spawnShockwave(boss.getLocation(), 5.5f, 18);
+                    vfx().spawnHexSigil(boss.getLocation(), 4.5f, teleTicks + 10, true);
+                }
+            }
+        }
     }
 
     private void execute(long now) {
@@ -488,14 +522,18 @@ public final class WandaBoss {
             Location dashTo = target.getLocation().clone()
                     .add(away.normalize().multiply(3));
             dashTo.setY(target.getLocation().getY() + (phase2 ? 2.7 : 1.8));
-            burst(boss.getLocation().add(0, 1, 0), 60, 2.2f);
+            Location fromDash = boss.getLocation().clone();
             Location safeDash = SafeMove.liftToClear(dashTo);
-            boss.teleport(safeDash != null ? safeDash : boss.getLocation());
-            burst(dashTo.clone().add(0, 1, 0), 60, 2.2f);
-            boss.getWorld().playSound(dashTo, Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.7f);
+            Location destDash = safeDash != null ? safeDash : boss.getLocation();
+            boss.teleport(destDash);
+            vfx().spawnMistStreak(fromDash, destDash);
+            boss.getWorld().playSound(destDash, Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.7f);
         }
         Location c = boss.getLocation();
-        ring(c, 5, 60);
+        WandaRig r = rig();
+        if (r != null) r.triggerBurst(16);
+        vfx().spawnShockwave(c.clone().add(0, 0.3, 0), 5.2f, 14);
+        ring(c, 5, 40);
         boss.getWorld().playSound(c, Sound.ENTITY_WARDEN_SONIC_BOOM, 0.8f, 1.2f);
         for (Player p : nearbyPlayers(5)) {
             Vector push = p.getLocation().toVector().subtract(c.toVector()).setY(0);
@@ -516,14 +554,22 @@ public final class WandaBoss {
         DeathAttribution.record(victim, "Wanda", NamedTextColor.RED);
         victim.setVelocity(new Vector(0, 0.9, 0));
         victim.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 30, 3));
+        WandaRig r = rig();
+        if (r != null) {
+            r.triggerHold(34);
+            vfx().spawnTelekinesisLink(r, victim, 30);
+        }
         beamFx(victim.getLocation().add(0, 1, 0));
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
             if (!victim.isOnline() || victim.isDead()) return;
+            WandaRig r2 = rig();
+            if (r2 != null) r2.triggerAlternatingStrike();
             victim.removePotionEffect(PotionEffectType.LEVITATION);
             victim.setVelocity(new Vector(0, -2.2, 0));
             tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
                 if (!victim.isOnline() || victim.isDead()) return;
-                burst(victim.getLocation().add(0, 0.4, 0), 80, 2.4f);
+                vfx().spawnBoltImpact(victim.getLocation().add(0, 0.2, 0));
+                burst(victim.getLocation().add(0, 0.4, 0), 60, 2.2f);
                 victim.getWorld().playSound(victim.getLocation(),
                         Sound.ENTITY_GENERIC_EXPLODE, 0.8f, 0.9f);
                 magicHit(victim, dmg("slam", 22));
@@ -547,11 +593,18 @@ public final class WandaBoss {
             fb.setPersistent(false);
             blocks.add(fb);
             props.add(fb);
+            WandaRig r = rig();
+            if (r != null) vfx().spawnTelekinesisLink(r, fb, 10 + i * 8);
         }
         for (int i = 0; i < 3; i++) {
             FallingBlock fb = blocks.get(i);
             tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
                 if (!fb.isValid()) return;
+                WandaRig r = rig();
+                if (r != null) {
+                    boolean right = r.triggerAlternatingStrike();
+                    vfx().spawnPalmRelease(right ? r.rightPalmWorld() : r.leftPalmWorld());
+                }
                 Player aimAt = targetAt(blocks.indexOf(fb) % debrisCap);
                 Location aim = aimAt != null && aimAt.isOnline()
                         ? aimAt.getLocation().add(0, 1, 0)
@@ -561,7 +614,8 @@ public final class WandaBoss {
                         .normalize().multiply(1.6));
                 tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
                     Location hitAt = fb.getLocation();
-                    burst(hitAt, 50, 2f);
+                    vfx().spawnBoltImpact(hitAt);
+                    burst(hitAt, 40, 2f);
                     for (Player p : boss.getWorld().getPlayers()) {
                         if (p.getLocation().distance(hitAt) <= 2.5) magicHit(p, dmg("debris", 12));
                     }
@@ -578,8 +632,10 @@ public final class WandaBoss {
     }
 
     private void snareAt(Location centre) {
-        ring(centre, 2.5, 40);
+        vfx().spawnHexSigil(centre, 2.6f, 70, true);
+        ring(centre, 2.5, 28);
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
+            vfx().spawnShockwave(centre.clone().add(0, 0.15, 0), 2.7f, 10);
             for (Player p : boss.getWorld().getPlayers()) {
                 if (p.getLocation().distance(centre) > 2.5) continue;
                 p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 50, 255));
@@ -599,10 +655,16 @@ public final class WandaBoss {
     private void wave() {
         Location c = boss.getLocation();
         Vector facing = target.getLocation().toVector().subtract(c.toVector()).setY(0).normalize();
+        WandaRig r = rig();
+        if (r != null) r.triggerBurst(18);
+        vfx().spawnShockwave(c.clone().add(0, 0.5, 0), 4.5f, 12);
+        Location beamStart = r != null ? r.chestWorld() : c.clone().add(0, 1.2, 0);
+        Location beamEnd = beamStart.clone().add(facing.clone().multiply(12));
+        vfx().spawnMagicBeam(() -> beamStart, () -> beamEnd, 0.85f, 12);
         boss.getWorld().playSound(c, Sound.ENTITY_EVOKER_CAST_SPELL, 1f, 0.5f);
-        for (double d = 1; d <= 12; d += 1) {
+        for (double d = 1; d <= 12; d += 1.5) {
             Location at = c.clone().add(facing.clone().multiply(d)).add(0, 1, 0);
-            burst(at, 14, 2f);
+            burst(at, 10, 1.9f);
         }
         for (Player p : nearbyPlayers(12)) {
             Vector to = p.getLocation().toVector().subtract(c.toVector()).setY(0);
@@ -622,10 +684,19 @@ public final class WandaBoss {
             tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
                 Player victim = targetAt(idx % cap);
                 if (!active() || victim == null || !victim.isOnline()) return;
-                Location from = boss.getEyeLocation();
+                WandaRig r = rig();
+                Location from;
+                if (r != null) {
+                    boolean right = r.triggerAlternatingStrike();
+                    from = right ? r.rightPalmWorld() : r.leftPalmWorld();
+                    vfx().spawnPalmRelease(from);
+                } else {
+                    from = boss.getEyeLocation();
+                }
                 Vector vel = victim.getLocation().add(0, 1.2, 0).toVector()
                         .subtract(from.toVector()).normalize().multiply(1.15);
-                bolts.add(new Bolt(from, vel, dmg("bolt", 12)));
+                ItemDisplay boltVis = vfx().spawnVfxDisplay(from, "bolt");
+                bolts.add(new Bolt(from, vel, dmg("bolt", 12), boltVis));
                 boss.getWorld().playSound(from, Sound.ENTITY_BLAZE_SHOOT, 0.8f, 0.7f);
             }, i * 6L));
         }
@@ -634,30 +705,42 @@ public final class WandaBoss {
     private void tickBolts() {
         List<Bolt> done = new ArrayList<>();
         for (Bolt bolt : bolts) {
+            bolt.age++;
             for (int step = 0; step < 3; step++) {
                 bolt.pos.add(bolt.vel.clone().multiply(0.5));
-                burst(bolt.pos, 3, 1.7f);
-                if (bolt.pos.getBlock().getType().isSolid()) { done.add(bolt); break; }
+                if (bolt.pos.getBlock().getType().isSolid()) {
+                    vfx().spawnBoltImpact(bolt.pos);
+                    done.add(bolt);
+                    break;
+                }
                 for (Player p : boss.getWorld().getPlayers()) {
                     if (p.getLocation().add(0, 1, 0).distance(bolt.pos) < 1.3) {
                         magicHit(p, bolt.dmg);
                         Vector push = bolt.vel.clone().setY(0).normalize().multiply(0.18);
                         p.setVelocity(push.setY(0.12));
+                        vfx().spawnBoltImpact(bolt.pos);
                         done.add(bolt);
                         break;
                     }
                 }
                 if (done.contains(bolt)) break;
             }
+            if (!done.contains(bolt)) {
+                vfx().updateBoltDisplay(bolt.visual, bolt.pos, bolt.age);
+            }
             if (bolt.pos.distance(boss.getLocation()) > 60) done.add(bolt);
         }
+        for (Bolt b : done) b.removeVisual();
         bolts.removeAll(done);
     }
 
     private void rift() {
         Location bossAt = boss.getLocation();
-        burst(bossAt.clone().add(0, 1, 0), 90, 2.4f);
-        boss.setInvisible(true);
+        vfx().spawnMistBurst(bossAt, 7, 1.6f);
+        burst(bossAt.clone().add(0, 1, 0), 60, 2.2f);
+        WandaRig r = rig();
+        if (r != null) r.setHidden(true);
+        else boss.setInvisible(true);
         boss.setInvulnerable(true);
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
             if (!active()) return;
@@ -667,11 +750,14 @@ public final class WandaBoss {
                     && target.getLocation().distance(bossAt) <= 32
                     ? behindTarget(target) : bossAt;
             Location safeDest = SafeMove.liftToClear(dest);
-            boss.teleport(safeDest != null ? safeDest : bossAt);
-            boss.setInvisible(false);
+            Location finalDest = safeDest != null ? safeDest : bossAt;
+            boss.teleport(finalDest);
+            WandaRig r2 = rig();
+            if (r2 != null) r2.setHidden(false);
+            else boss.setInvisible(false);
             boss.setInvulnerable(false);
-            burst(dest.clone().add(0, 1, 0), 90, 2.4f);
-            boss.getWorld().playSound(dest, Sound.ENTITY_ENDERMAN_TELEPORT, 1f, 0.6f);
+            vfx().spawnMistStreak(bossAt, finalDest);
+            boss.getWorld().playSound(finalDest, Sound.ENTITY_ENDERMAN_TELEPORT, 1f, 0.6f);
             repulse();
         }, 20L));
     }
@@ -698,12 +784,20 @@ public final class WandaBoss {
             spots.add(target.getLocation().clone().add(
                     random.nextInt(11) - 5, 0, random.nextInt(11) - 5));
         }
-        for (Location spot : spots) ring(spot, 3.5, 50);
+        for (Location spot : spots) {
+            vfx().spawnHexSigil(spot, 3.6f, 44, true);
+            ring(spot, 3.5, 32);
+        }
         boss.getWorld().playSound(boss.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1f, 1.4f);
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
+            WandaRig r = rig();
+            if (r != null) r.triggerBeam(22, true);
             for (Location spot : spots) {
-                for (double y = 0; y <= 20; y += 1) {
-                    burst(spot.clone().add(0, y, 0), 10, 2.6f);
+                Location skyTop = spot.clone().add(0, 22, 0);
+                vfx().spawnMagicBeam(() -> skyTop, () -> spot, 1.35f, 16);
+                vfx().spawnShockwave(spot.clone().add(0, 0.15, 0), 3.8f, 12);
+                for (double y = 0; y <= 20; y += 2) {
+                    burst(spot.clone().add(0, y, 0), 6, 2.2f);
                 }
                 spot.getWorld().playSound(spot, Sound.ENTITY_GENERIC_EXPLODE, 1f, 0.7f);
                 for (Player p : spot.getWorld().getPlayers()) {
@@ -715,6 +809,9 @@ public final class WandaBoss {
 
     private void hexDome() {
         Location centre = boss.getLocation().clone();
+        WandaRig r = rig();
+        if (r != null) r.triggerFound(48);
+        vfx().spawnHexDome(centre, 10.0f, 160);
         sayNearby("You cannot escape the Hex.");
         for (Player p : nearbyPlayers(24)) {
             p.showTitle(net.kyori.adventure.title.Title.title(
@@ -747,6 +844,14 @@ public final class WandaBoss {
         stateUntil = now + 2000;
         boss.setInvulnerable(true);
         boss.setGravity(false);
+        WandaRig r = rig();
+        if (r != null) {
+            r.setPhase2(true);
+            r.triggerFound(42);
+        }
+        vfx().spawnShockwave(boss.getLocation().add(0, 0.4, 0), 8.5f, 20);
+        vfx().spawnHexSigil(boss.getLocation(), 6.0f, 44, true);
+        vfx().spawnMistBurst(boss.getLocation(), 8, 2.2f);
         sayNearby("You have no idea what I'm capable of.");
         burst(boss.getLocation().add(0, 1, 0), 220, 3f);
         ring(boss.getLocation(), 8, 90);
@@ -821,7 +926,8 @@ public final class WandaBoss {
             dest = boss.getLocation().clone().add(side.clone().multiply(-2.5));
         }
         if (!dest.getBlock().getType().isSolid()) {
-            burst(boss.getLocation().add(0, 1, 0), 40, 2f);
+            vfx().spawnMistBurst(boss.getLocation(), 5, 1.2f);
+            burst(boss.getLocation().add(0, 1, 0), 25, 1.8f);
             // Instant 2.5-block teleport ki jagah 6 tick ka smooth dash.
             dodgeVector = dest.toVector().subtract(boss.getLocation().toVector())
                     .setY(0).normalize();
@@ -833,10 +939,19 @@ public final class WandaBoss {
         Entity shooter = arrow.getShooter() instanceof Entity s ? s : null;
         arrow.setGravity(false);
         arrow.setVelocity(new Vector(0, 0, 0));
-        burst(arrow.getLocation(), 35, 2f);
+        WandaRig r = rig();
+        if (r != null) {
+            r.triggerShield(22, true);
+            Vector toArr = arrow.getLocation().toVector().subtract(boss.getLocation().add(0, 1.2, 0).toVector());
+            vfx().spawnShield(r, new Vector3f((float) toArr.getX(), (float) toArr.getY(), (float) toArr.getZ()), 22);
+        }
+        vfx().spawnPalmRelease(arrow.getLocation());
+        burst(arrow.getLocation(), 25, 1.8f);
         boss.getWorld().playSound(arrow.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 0.7f);
         tasks.add(Bukkit.getScheduler().runTaskLater(plugin.host(), () -> {
             if (!arrow.isValid()) return;
+            WandaRig r2 = rig();
+            if (r2 != null) r2.triggerAlternatingStrike();
             Location aim = shooter != null && shooter.isValid()
                     ? shooter.getLocation().add(0, 1.4, 0)
                     : arrow.getLocation().add(arrow.getLocation().getDirection());
@@ -844,7 +959,8 @@ public final class WandaBoss {
             arrow.setGravity(true);
             arrow.setVelocity(aim.toVector().subtract(arrow.getLocation().toVector())
                     .normalize().multiply(2.4));
-            burst(arrow.getLocation(), 30, 2f);
+            vfx().spawnPalmRelease(arrow.getLocation());
+            burst(arrow.getLocation(), 22, 1.8f);
         }, 15L));
     }
 
@@ -1101,8 +1217,8 @@ public final class WandaBoss {
 
     private void burst(Location at, int count, float size) {
         if (at.getWorld() == null) return;
-        at.getWorld().spawnParticle(Particle.DUST, at, count, 0.35, 0.5, 0.35,
-                new Particle.DustOptions(Color.fromRGB(220, 25, 40), size));
+        at.getWorld().spawnParticle(Particle.DUST_COLOR_TRANSITION, at, count, 0.35, 0.5, 0.35,
+                ScarletPalette.chaosDust(size));
     }
 
     private void sayNearby(String line) {

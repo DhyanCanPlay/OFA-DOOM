@@ -195,9 +195,9 @@ animations:
   glow: false
   scale:
     doom: 1.0
-    wanda: 0.92
+    wanda: 1.0
   # Pack zip enable pr plugins/DrDoom/drdoom-resourcepack.zip me
-  # generate hota hai. Use kahin host karke URL yaha dalo, fir
-  # /doomanim pack [player] se bheja jayega (sha1 auto).
-  pack-url: ""
+  # generate hota hai. GitHub raw URL (wanda-animations branch) + sha1:
+  pack-url: "https://raw.githubusercontent.com/DhyanCanPlay/OFA-DOOM/wanda-animations/drdoom-resourcepack.zip"
+  pack-sha1: "847a870237f3fed6a73bad7ce400383c796409ee"
   pack-force: false

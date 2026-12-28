@@ -39,6 +39,18 @@
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
+                <excludes>
+                    <exclude>resourcepack/**</exclude>
+                    <exclude>animations/**</exclude>
+                </excludes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <includes>
+                    <include>resourcepack/**</include>
+                    <include>animations/**</include>
+                </includes>
             </resource>
         </resources>
         <finalName>${project.artifactId}-${project.version}</finalName>
